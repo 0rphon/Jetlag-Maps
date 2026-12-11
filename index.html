@@ -1,0 +1,592 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
+    />
+    <meta name="theme-color" content="#0d1117" />
+    <title>Jet Lag Hide &amp; Seek – Map</title>
+    <meta
+      name="description"
+      content="Self-hosted companion for Jet Lag: The Game – Hide &amp; Seek: build a map, then play one shared game on it."
+    />
+
+    <script>
+      // ── Start-up watch ──────────────────────────────────────────────────────
+      // The app is there once every script below has arrived and bootApp()
+      // (js/modes.js) is through; <body> starts as "mode-boot" and shows the
+      // map alone. If that goes wrong – a file does not arrive, an error on the
+      // way, no end in sight – this says so (#boot below) instead of leaving
+      // an empty map. It needs nothing but itself.
+      const bootProblems = [];
+      let bootOver = false;
+      let bootBroken = false; // a file is missing: nothing can make up for that
+      const booting = () => !bootOver;
+
+      function bootFailed(problem) {
+        if (!booting()) return;
+        let text = String(problem?.message ?? problem);
+        if (problem?.name && problem?.message) text = `${problem.name}: ${text}`;
+        // where: the first lines of the stack that are not the message again
+        const where = String(problem?.stack ?? "")
+          .split("\n")
+          .map((line) => line.trim())
+          .filter((line) => line && !line.includes(String(problem.message)))
+          .slice(0, 3);
+        text = [text, ...where].join("\n");
+        text = text.replaceAll(location.origin + "/", "").replace(/_v\/[0-9a-f]+\//g, "");
+        if (!bootProblems.includes(text)) bootProblems.push(text);
+        bootShow();
+      }
+
+      // (also runs right after #boot, for what failed before it existed)
+      function bootShow(slow = false) {
+        const card = document.getElementById("bootFail");
+        if (!card || !booting() || !(slow || bootProblems.length)) return;
+        // In the user's language, if the texts made it (else in English)
+        let texts = null;
+        try {
+          texts = LANG;
+        } catch (_) {
+          /* not there, or the script that sets it failed */
+        }
+        for (const el of card.querySelectorAll("[data-i18n]")) {
+          if (texts?.[el.dataset.i18n]) el.textContent = texts[el.dataset.i18n];
+        }
+        if (slow) document.getElementById("bootSlow").hidden = false;
+        document.getElementById("bootProblem").textContent = bootProblems.join("\n\n");
+        card.hidden = false;
+        document.body.classList.add("boot-failed");
+      }
+
+      // bootApp() is through: whatever came up on the way did not stop it
+      function bootDone() {
+        if (bootBroken) return;
+        bootOver = true;
+        document.getElementById("bootFail").hidden = true;
+        document.body.classList.remove("boot-failed");
+      }
+
+      // Forget what this device remembers of the app, then start over
+      function bootResetDevice() {
+        try {
+          for (const key of Object.keys(localStorage)) {
+            if (key.startsWith("hs.") || key === "colorMode") localStorage.removeItem(key);
+          }
+          sessionStorage.clear();
+        } catch (_) {
+          /* no storage – nothing to forget */
+        }
+        location.reload();
+      }
+
+      // Ours: the files of the app itself, and the libraries its page names
+      // (data-app). Whatever else is in the page was put there by someone else
+      // – the analytics beacon of a CDN in front of the server, a browser
+      // extension – and may fail or be blocked without the app caring.
+      function bootOurs(address) {
+        try {
+          const url = new URL(address, location.href);
+          if (url.origin === location.origin) return !url.pathname.startsWith("/cdn-cgi/");
+          return [...document.querySelectorAll("[data-app]")].some(
+            (library) => new URL(library.src || library.href).origin === url.origin,
+          );
+        } catch (_) {
+          return false;
+        }
+      }
+
+      window.addEventListener(
+        "error",
+        (event) => {
+          const el = event.target;
+          const file =
+            el instanceof HTMLScriptElement
+              ? el.src
+              : el instanceof HTMLLinkElement && el.rel === "stylesheet"
+                ? el.href
+                : null;
+          if (file) {
+            if (!bootOurs(file)) return;
+            bootBroken = true;
+            bootFailed(`not loaded: ${file}`);
+          } else if (
+            event instanceof ErrorEvent &&
+            !event.message.startsWith("ResizeObserver") &&
+            bootOurs(event.filename || location.href)
+          ) {
+            bootFailed(event.error ?? `${event.message} (${event.filename}:${event.lineno})`);
+          }
+        },
+        true,
+      );
+      window.addEventListener("unhandledrejection", (event) => bootFailed(event.reason));
+      // Half a minute and still nothing to see (a dialog is the app talking)
+      setTimeout(() => {
+        const nothing = document.body.classList.contains("mode-boot");
+        if (nothing && !document.querySelector(".dlg-overlay")) bootShow(true);
+      }, 30000);
+    </script>
+
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" data-app />
+    <link rel="stylesheet" href="style.css" />
+
+    <script src="langs/de.js"></script>
+    <script src="langs/en.js"></script>
+    <script>
+      // Language: the choice remembered on this device, else the browser language.
+      const _storedLang = localStorage.getItem("hs.lang");
+      const _activeLang =
+        _storedLang === "de" || _storedLang === "en"
+          ? _storedLang
+          : navigator.language?.startsWith("de")
+            ? "de"
+            : "en";
+      const LANG = _activeLang === "en" ? LANG_EN : LANG_DE;
+      document.documentElement.lang = _activeLang;
+    </script>
+  </head>
+
+  <body class="mode-boot">
+    <div id="map"></div>
+
+    <!-- ════════ STARTING: a sign of life, and what went wrong if it does not ════════ -->
+    <div id="boot">
+      <div class="boot-spinner" aria-hidden="true"></div>
+      <div id="bootFail" role="alert" hidden>
+        <h2 data-i18n="boot_failed_title">The app is not starting</h2>
+        <p data-i18n="boot_failed_body">
+          Something is keeping it from starting. Trying again often helps.
+        </p>
+        <p id="bootSlow" data-i18n="boot_slow" hidden>
+          It has been starting for more than half a minute – the connection may be slow, or the
+          server is not answering.
+        </p>
+        <pre id="bootProblem"></pre>
+        <button class="primary wide" onclick="location.reload()" data-i18n="boot_retry">
+          Try again
+        </button>
+        <button class="wide" onclick="bootResetDevice()" data-i18n="boot_reset">
+          Reset this device and try again
+        </button>
+        <p class="hint" data-i18n="boot_reset_hint">
+          Resetting forgets what this device remembers: its settings, that it joined the game, and a
+          map that was not saved yet. The game and the saved maps on the server stay as they are.
+        </p>
+      </div>
+    </div>
+    <script>
+      bootShow(); // what went wrong before there was a place to say it
+    </script>
+
+    <!-- ════════ ON THE MAP: what is left, the clock, my position ════════ -->
+    <div id="topbar">
+      <button id="chipStations" class="chip game-only" onclick="showTab('stations')"></button>
+      <button id="chipClock" class="chip game-only" onclick="showTab('game')"></button>
+      <span class="spacer"></span>
+      <button
+        id="locateBtn"
+        class="round-btn"
+        onclick="toggleGeolocate()"
+        data-i18n-title="btn_locate"
+      >
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+          <circle cx="12" cy="12" r="3.2" fill="currentColor" />
+          <circle cx="12" cy="12" r="7.5" fill="none" stroke="currentColor" stroke-width="2" />
+          <path
+            d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+          />
+        </svg>
+      </button>
+    </div>
+    <div id="status" role="status"></div>
+
+    <!-- ════════ ASK / ANSWER CARD (during a game) ════════ -->
+    <div id="hud" class="game-only"></div>
+
+    <!-- ════════ THE PANEL: a bottom sheet on a phone, a column on a wide screen ════════ -->
+    <section id="sheet" aria-label="Panel">
+      <button id="sheetHandle" type="button" data-i18n-title="btn_sheet_size"><span></span></button>
+      <div id="sheetBody">
+        <!-- ──────── Map maker ──────── -->
+        <div class="page" data-page="setup">
+          <div class="mode-switch" role="tablist">
+            <button role="tab" data-mode="play" onclick="setMode('play')" data-i18n="mode_play">
+              Play
+            </button>
+            <button role="tab" data-mode="maker" onclick="setMode('maker')" data-i18n="mode_maker">
+              Map maker
+            </button>
+          </div>
+
+          <div class="card" id="makerSection">
+            <h2 data-i18n="sec_map">Map</h2>
+            <div class="row">
+              <select
+                id="mapSelect"
+                class="grow"
+                onchange="makerPick(this.value)"
+                data-i18n-title="map_select_title"
+              ></select>
+              <button
+                id="mapDeleteBtn"
+                class="ghost danger"
+                onclick="makerDelete()"
+                data-i18n-title="btn_map_delete"
+              >
+                ✕
+              </button>
+            </div>
+            <div class="row">
+              <input
+                type="text"
+                id="mapName"
+                class="grow"
+                maxlength="60"
+                data-i18n-placeholder="map_name_placeholder"
+              />
+              <button id="mapSaveBtn" onclick="makerSave()" data-i18n="btn_map_save">Save</button>
+            </div>
+            <div id="mapStatus" class="map-status"></div>
+            <div id="prefetchBox"></div>
+          </div>
+
+          <div class="card">
+            <h2 data-i18n="sec_city">City</h2>
+            <div class="row">
+              <input
+                type="text"
+                id="cityInput"
+                class="grow"
+                enterkeyhint="search"
+                data-i18n-placeholder="city_placeholder"
+              />
+              <button onclick="searchCity()" data-i18n="btn_search">Search</button>
+            </div>
+            <div id="cityHint" class="hint"></div>
+          </div>
+
+          <div class="card">
+            <h2 data-i18n="sec_size">Game size</h2>
+            <div id="sizePicker" class="seg">
+              <button data-size="S" onclick="sizeSet('S')" data-i18n="size_S">Small</button>
+              <button data-size="M" onclick="sizeSet('M')" data-i18n="size_M">Medium</button>
+              <button data-size="L" onclick="sizeSet('L')" data-i18n="size_L">Large</button>
+            </div>
+            <div id="sizeFacts" class="hint"></div>
+          </div>
+
+          <div class="card">
+            <h2 data-i18n="sec_gamezone">Play area</h2>
+            <p class="hint" data-i18n="gz_hint"></p>
+            <div class="row">
+              <input
+                type="text"
+                id="gzInput"
+                class="grow"
+                enterkeyhint="search"
+                data-i18n-placeholder="gz_placeholder"
+              />
+              <button onclick="addGameZoneArea()" data-i18n="btn_add">Add</button>
+            </div>
+            <label class="row hint">
+              <span data-i18n="gz_radius_label"></span>
+              <input type="number" id="gzRadius" value="2" min="0.1" step="0.1" class="narrow" />
+              <span>km</span>
+            </label>
+            <button id="gzDrawBtn" class="ghost wide" onclick="toggleGzDraw()"></button>
+            <div id="gzList" class="items"></div>
+            <button class="ghost danger wide" onclick="clearGameZone()" data-i18n="btn_clear_gz">
+              Remove all areas
+            </button>
+          </div>
+
+          <div id="linesSlotMaker"></div>
+
+          <div class="card">
+            <h2 data-i18n="sec_divisions">Administrative divisions</h2>
+            <p class="hint" data-i18n="adm_hint"></p>
+            <div id="admBox"></div>
+          </div>
+        </div>
+
+        <!-- ──────── Play: the game ──────── -->
+        <div class="page" data-page="game">
+          <div class="mode-switch" role="tablist">
+            <button role="tab" data-mode="play" onclick="setMode('play')" data-i18n="mode_play">
+              Play
+            </button>
+            <button role="tab" data-mode="maker" onclick="setMode('maker')" data-i18n="mode_maker">
+              Map maker
+            </button>
+          </div>
+
+          <div class="card game-only" id="roundCard"></div>
+          <div class="card game-only" id="resultsCard"></div>
+          <div class="card game-only" id="cardsCard"></div>
+
+          <div class="card" id="gameSection">
+            <h2 data-i18n="sec_game">Game</h2>
+            <div id="gamePanel"></div>
+          </div>
+
+          <div class="card viewing-or-game" id="mapFacts"></div>
+          <div id="linesSlotGame" class="game-only"></div>
+        </div>
+
+        <!-- ──────── Play: questions ──────── -->
+        <div class="page" data-page="questions">
+          <div id="qPending"></div>
+          <button id="qAskBtn" class="primary wide big" onclick="qAskOpen()" data-i18n="btn_ask">
+            Ask a question
+          </button>
+          <div id="qLog"></div>
+        </div>
+
+        <!-- ──────── Play: choosing a question ──────── -->
+        <div class="page" data-page="ask">
+          <div class="page-head">
+            <button class="ghost" onclick="showTab('questions')" data-i18n-title="btn_back">
+              ←
+            </button>
+            <h2 data-i18n="ask_title">Ask a question</h2>
+          </div>
+          <div id="qWhere"></div>
+          <div id="qCats" class="cats"></div>
+          <div id="qCatInfo" class="hint"></div>
+          <div id="qPickList"></div>
+        </div>
+
+        <!-- ──────── Stations ──────── -->
+        <div class="page" data-page="stations">
+          <div id="stSummary"></div>
+          <div class="row">
+            <input
+              type="search"
+              id="stSearch"
+              class="grow"
+              enterkeyhint="search"
+              data-i18n-placeholder="st_search"
+            />
+          </div>
+          <div id="stFilter" class="seg game-only">
+            <button data-filter="in" data-i18n="st_filter_in">Possible</button>
+            <button data-filter="out" data-i18n="st_filter_out">Ruled out</button>
+            <button data-filter="all" data-i18n="st_filter_all">All</button>
+          </div>
+          <div id="stList" class="items"></div>
+        </div>
+
+        <!-- ──────── More ──────── -->
+        <div class="page" data-page="more">
+          <div class="card">
+            <h2 data-i18n="sec_places">Places on the map</h2>
+            <p class="hint" data-i18n="places_hint"></p>
+            <div id="placeList"></div>
+            <button
+              id="placeAddBtn"
+              class="ghost wide game-only"
+              onclick="placeAddStart()"
+              data-i18n="btn_place_add"
+            >
+              Add a missing place
+            </button>
+          </div>
+
+          <div class="card">
+            <h2 data-i18n="sec_display">Display</h2>
+            <label class="field">
+              <span data-i18n="lbl_map_style">Map style</span>
+              <select id="styleSelect" onchange="selectStyle(this.value)">
+                <option value="osm">OpenStreetMap</option>
+                <option value="positron">Light</option>
+                <option value="dark">Dark</option>
+                <option value="voyager">Voyager</option>
+                <option value="satellite">Satellite</option>
+                <option value="opnv">ÖPNV</option>
+              </select>
+            </label>
+            <label class="check">
+              <input
+                type="checkbox"
+                id="routeStopsToggle"
+                checked
+                onchange="setRouteStopsVisible(this.checked)"
+              />
+              <span data-i18n="lbl_route_stops">Show stations</span>
+            </label>
+            <div class="field">
+              <span data-i18n="lbl_units">Distances</span>
+              <div class="seg" id="unitPicker">
+                <button data-unit="metric" onclick="setUnits('metric')">km</button>
+                <button data-unit="imperial" onclick="setUnits('imperial')">mi</button>
+              </div>
+            </div>
+            <div class="field">
+              <span data-i18n="lbl_language">Language</span>
+              <div class="seg" id="langPicker">
+                <button data-lang="en" onclick="switchLang('en')">English</button>
+                <button data-lang="de" onclick="switchLang('de')">Deutsch</button>
+              </div>
+            </div>
+            <div class="field">
+              <span data-i18n="lbl_colors">Line colours</span>
+              <div class="seg" id="colorPicker">
+                <button
+                  class="color-mode-btn"
+                  data-mode="default"
+                  onclick="setColorMode('default')"
+                  data-i18n="color_default"
+                >
+                  Default
+                </button>
+                <button
+                  class="color-mode-btn"
+                  data-mode="colorblind"
+                  onclick="setColorMode('colorblind')"
+                  data-i18n="color_colorblind"
+                >
+                  Colour-blind safe
+                </button>
+              </div>
+            </div>
+            <button class="ghost wide" onclick="printMap()" data-i18n="btn_print">
+              Print the map
+            </button>
+          </div>
+
+          <div class="card">
+            <details>
+              <summary>
+                <span data-i18n="sec_changelog">What's new</span>
+                <span id="changelogLastDate" class="muted"></span>
+              </summary>
+              <div id="changelogList" class="cl-list"></div>
+            </details>
+          </div>
+
+          <div class="card about">
+            <p data-i18n="about_1"></p>
+            <p data-i18n="about_2"></p>
+            <p>
+              <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener"
+                >© OpenStreetMap</a
+              >
+              ·
+              <a href="https://github.com/cniehaus/hideandseek-map" target="_blank" rel="noopener"
+                >cniehaus/hideandseek-map</a
+              >
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- The transit lines card: shown in the map maker, and folded away in a game -->
+    <div id="linesCard" class="card">
+      <details id="linesDetails" open>
+        <summary><h2 data-i18n="sec_lines">Transit lines</h2></summary>
+        <div class="row maker-only">
+          <input
+            type="text"
+            id="busRouteInput"
+            class="grow"
+            autocapitalize="characters"
+            enterkeyhint="done"
+            data-i18n-placeholder="busroute_placeholder"
+          />
+          <button onclick="addBusRoute()" data-i18n="btn_add">Add</button>
+        </div>
+        <div id="routeCatalog" class="maker-only"></div>
+        <div id="busRouteList" class="items"></div>
+        <button
+          class="ghost danger wide maker-only"
+          onclick="clearAllBusRoutes()"
+          data-i18n="btn_clear_lines"
+        >
+          Remove all lines
+        </button>
+      </details>
+    </div>
+
+    <!-- ════════ TABS ════════ -->
+    <nav id="tabbar">
+      <button data-tab="map" onclick="showTab('map')">
+        <span class="tab-icon">🗺️</span><span data-i18n="tab_map">Map</span>
+      </button>
+      <button data-tab="setup" class="maker-only" onclick="showTab('setup')">
+        <span class="tab-icon">🛠️</span><span data-i18n="tab_setup">Setup</span>
+      </button>
+      <button data-tab="questions" class="game-only" onclick="showTab('questions')">
+        <span class="tab-icon">❓</span><span data-i18n="tab_questions">Questions</span>
+        <span id="tabBadgeQ" class="tab-badge"></span>
+      </button>
+      <button data-tab="stations" onclick="showTab('stations')">
+        <span class="tab-icon">🚉</span><span data-i18n="tab_stations">Stations</span>
+      </button>
+      <button data-tab="game" class="play-only" onclick="showTab('game')">
+        <span class="tab-icon">🎲</span><span data-i18n="tab_game">Game</span>
+      </button>
+      <button data-tab="more" onclick="showTab('more')">
+        <span class="tab-icon">⚙️</span><span data-i18n="tab_more">More</span>
+      </button>
+    </nav>
+
+    <!-- ════════ SCRIPTS ════════ -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" data-app></script>
+    <script
+      src="https://cdn.jsdelivr.net/npm/osmtogeojson@3.0.0-beta.5/osmtogeojson.min.js"
+      data-app
+    ></script>
+    <script src="https://cdn.jsdelivr.net/npm/@turf/turf@6/turf.min.js" data-app></script>
+
+    <!-- 1. Constants, the server, texts -->
+    <script src="js/config.js"></script>
+    <script src="js/api.js"></script>
+    <script src="js/i18n.js"></script>
+    <!-- 2. The map and what is painted on it -->
+    <script src="js/map.js"></script>
+    <script src="js/overpass.js"></script>
+    <script src="js/geo.js"></script>
+    <script src="js/mapgeom.js"></script>
+    <script src="js/mapcanvas.js"></script>
+    <script src="js/ui.js"></script>
+    <script src="js/city.js"></script>
+    <script src="js/zoneindex.js"></script>
+    <script src="js/gamezone.js"></script>
+    <script src="js/routestops.js"></script>
+    <script src="js/routecatalog.js"></script>
+    <script src="js/busroutes.js"></script>
+    <script src="js/routepicker.js"></script>
+    <script src="js/geolocate.js"></script>
+    <!-- 3. Questions -->
+    <script src="js/questions.js"></script>
+    <script src="js/qengine.js"></script>
+    <script src="js/qdata.js"></script>
+    <script src="js/stations.js"></script>
+    <script src="js/qgame.js"></script>
+    <script src="js/qpaint.js"></script>
+    <script src="js/places.js"></script>
+    <script src="js/qui.js"></script>
+    <script src="js/round.js"></script>
+    <script src="js/divisions.js"></script>
+    <!-- 4. Saving, modes, the game -->
+    <script src="js/dialogs.js"></script>
+    <script src="js/statemerge.js"></script>
+    <script src="js/state.js"></script>
+    <script src="js/prefetch.js"></script>
+    <script src="js/modes.js"></script>
+    <script src="js/maker.js"></script>
+    <script src="js/game.js"></script>
+    <script src="js/changelog.js"></script>
+
+    <script>
+      bootApp().then(bootDone, bootFailed);
+    </script>
+  </body>
+</html>

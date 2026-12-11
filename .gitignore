@@ -1,0 +1,7 @@
+node_modules/
+server/target/
+server/data/
+data/
+tests/.tmp/
+.env
+.DS_Store
