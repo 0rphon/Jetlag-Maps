@@ -305,6 +305,35 @@ test('half a minute without getting anywhere: the app says that too', async ({ b
     await context.unroute('**/js/changelog.js');
 });
 
+test('a slow connection: the clocks of the first scripts tick before the last ones are there, and nothing breaks', async ({
+    browser,
+}) => {
+    const { url } = theStack();
+    const d = await device(browser, { phone: true });
+    const { page, context } = d;
+    await page.clock.install();
+    // the scripts up to modes.js are there and running, modes.js takes its time
+    let arrive;
+    const slow = new Promise((resolve) => (arrive = resolve));
+    await context.route('**/js/modes.js', async (route) => {
+        await slow;
+        await route.continue();
+    });
+    await page.goto(url + '/', { waitUntil: 'commit' });
+    await page.waitForFunction(
+        () => typeof qRenderAll === 'function' && typeof roundRender === 'function',
+    );
+    expect(await page.evaluate(() => typeof inGame)).toBe('undefined');
+
+    // ten seconds of ticking: no error (the clock would hand it on), no card
+    await page.clock.fastForward(10000);
+    await expect(card(page)).toBeHidden();
+    arrive();
+    await page.waitForFunction(() => typeof inGame === 'function' && appMode !== 'boot');
+    await expect(card(page)).toBeHidden();
+    await expect(spinner(page)).toBeHidden();
+});
+
 test('a server that does not answer is the dialog, not the card', async ({ browser }) => {
     const { url } = theStack();
     const { page, context } = await device(browser);

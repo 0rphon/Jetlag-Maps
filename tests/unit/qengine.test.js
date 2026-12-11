@@ -501,6 +501,29 @@ test('a station is ruled out when no point of its zone gives the answer', () => 
     assert.ok(wrong < total * 0.01, `${wrong} of ${total} kept without reason`);
 });
 
+test('a zone a curse made bigger: a station is ruled out only when all of the bigger zone is', () => {
+    const world = makeWorld(5);
+    const at = [52.5, 13.3];
+    const radar = record('radar:1', { at });
+    const ref = E.qeSeekerRef(radar, world);
+    // 1100 m from the seekers: the plain zone (402 m) lies within their mile
+    const [lat, lng] = geoDest(at[0], at[1], 90, 1100);
+    const station = { id: 'x', name: 'X', lat, lng, lines: ['U1'], spread: 0 };
+    assert.equal(E.qeStationCan(radar, world, station, 'no', ref), false);
+
+    // Prosperous Home: 603 m – its far side is out of the mile, and a hider
+    // who went there answers "no"
+    const wider = { ...world, zoneRadius: world.zoneRadius * Q.qZoneReachFactor(['prosperous']) };
+    const [farLat, farLng] = geoDest(lat, lng, 90, 590);
+    assert.equal(E.qeAnswerAt(radar, wider, farLat, farLng, station, ref), 'no');
+    assert.equal(E.qeStationCan(radar, wider, station, 'no', ref), true);
+    assert.equal(E.qeStationCan(radar, wider, station, 'yes', ref), true);
+
+    // Tiny Home alone leaves the zone the seekers rule out by as it was
+    const tiny = { ...world, zoneRadius: world.zoneRadius * Q.qZoneReachFactor(['tiny']) };
+    assert.equal(tiny.zoneRadius, world.zoneRadius);
+});
+
 test('verdicts: every answer narrows the list, silent answers and unloaded data do not', () => {
     const world = makeWorld(31);
     const hiderStation = world.stations[17];

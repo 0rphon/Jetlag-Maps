@@ -19,6 +19,8 @@ const {
     state,
     status,
     STATIONS,
+    createMap,
+    startGame,
     startNetworkGame,
     synced,
     hud,
@@ -42,6 +44,13 @@ const shot = async (page, name) => {
     await page.screenshot({ path: path.join(SHOTS, name + '.png') });
 };
 
+// … or of one part of it
+const shotOf = async (locator, name) => {
+    if (!SHOTS) return;
+    fs.mkdirSync(SHOTS, { recursive: true });
+    await locator.screenshot({ path: path.join(SHOTS, name + '.png') });
+};
+
 const clipboard = (page) => page.evaluate(() => navigator.clipboard.readText());
 const dist = (a, b) => geo.geoFormatDist(geo.geoDist(a[0], a[1], b[0], b[1]));
 const both = (a, b) => {
@@ -62,12 +71,23 @@ const row = (h, title, name) =>
         .filter({ has: h.getByText(name, { exact: true }) });
 
 // A phone without the password, at a place: the hider's
-async function openHider(browser, at) {
+async function openHider(browser, at, stations = 9) {
     const h = await open(browser, { wait: 'gate', phone: true, at });
     await dialog(h).getByRole('button', { name: 'Just view the map' }).click();
     await ready(h);
-    await expect.poll(() => h.evaluate(() => stationList.length)).toBe(9);
+    await expect.poll(() => h.evaluate(() => stationList.length)).toBe(stations);
     return h;
+}
+
+// The tint of a hiding zone on the map (js/hider.js)
+const ZONE = ['#8250df', 0.14];
+// (a popup that is closed fades out before it is gone)
+async function unpick(h) {
+    await h.evaluate(() => {
+        map.closePopup();
+        stationSelect(null);
+    });
+    await expect(popup(h)).toHaveCount(0);
 }
 
 // Everything a page asked the network for, as text
@@ -108,15 +128,19 @@ test('a hider reads off their page what they need to answer: the hiding zone, th
     await shot(h, '1-page');
 
     // ── The hiding zone ──
-    // The station next to the hider is offered …
-    const offer = card(h, 'My hiding zone').locator('.item');
-    await expect(offer).toContainText('Mitte');
-    await expect(offer).toContainText(
-        `the station nearest to you · ${dist(HIDER, STATIONS.Mitte)}`,
+    // The station whose zone the hider stands in is offered – its zone is on
+    // the map without being asked for …
+    const zone = card(h, 'My hiding zone');
+    const offer = zone.locator('.item');
+    await expect(zone.locator('.h-zone')).toHaveClass(/\bin\b/);
+    await expect(zone.locator('.h-zone')).toHaveText(
+        'You are in the hiding zone of one station. A zone reaches 402 m.',
     );
+    await expect(offer).toHaveCount(1);
+    await expect(offer).toContainText('Mitte');
+    await expect(offer).toContainText(`${dist(HIDER, STATIONS.Mitte)} from you`);
     await offer.getByRole('button', { name: 'My station' }).click();
     // … and from then on the page says whether they are in its zone
-    const zone = card(h, 'My hiding zone');
     await expect(zone.locator('.h-station')).toContainText('Mitte');
     await expect(zone.locator('.h-zone')).toHaveClass(/\bin\b/);
     await expect(zone.locator('.h-zone')).toHaveText(
@@ -173,9 +197,17 @@ test('a hider reads off their page what they need to answer: the hiding zone, th
     );
     // (the city's own border lies outside the play area: not on this map)
     await expect(row(h, lines, '1st admin. division border')).toContainText('None on this map');
+    // … which does not mean it cannot be asked: the rules' answer is said
+    await expect(row(h, lines, 'International border')).toContainText('None on this map');
+    for (const title of ['My nearest places', 'Divisions I am in', lines]) {
+        await expect(card(h, title).locator('.h-null')).toHaveText(
+            '“None on this map” can still be asked: you answer that there is nothing to compare, and still draw your cards.',
+        );
+    }
     await expect(row(h, lines, 'Coastline')).toContainText('None on this map');
     await expect(row(h, lines, 'High-speed train line')).toContainText('None on this map');
     await shot(h, '3-lines');
+    await shotOf(card(h, lines), '3a-null');
 
     // A place of the list on the map: how far it is, and nothing to change
     await listed.nth(1).click();
@@ -186,17 +218,10 @@ test('a hider reads off their page what they need to answer: the hiding zone, th
     await expect(popup(h).locator('[data-act]')).toHaveCount(0);
 
     // ── On the map: the zone of the hider's station, a tinted disc ──
-    const ZONE = ['#8250df', 0.14];
     const INSIDE = [52.5015, 13.398]; // clear of the lines, the dots and the places
-    // (a popup that is closed fades out before it is gone)
-    const unpick = async () => {
-        await h.evaluate(() => {
-            map.closePopup();
-            stationSelect(null);
-        });
-        await expect(popup(h)).toHaveCount(0);
-    };
-    await unpick();
+    const walk = (to) =>
+        h.context().setGeolocation({ latitude: to[0], longitude: to[1], accuracy: 8 });
+    await unpick(h);
     await showOnMap(h, STATIONS.Mitte, 15);
     await expectPixel(h, 'topCanvas', INSIDE, ZONE);
     await shot(h, '4-map');
@@ -206,17 +231,38 @@ test('a hider reads off their page what they need to answer: the hiding zone, th
     await expect(popup(h).locator('.popup-name')).toContainText('Mitte');
     await popup(h).getByRole('button', { name: 'Not my station' }).click();
     await expect(popup(h).getByRole('button', { name: 'My station', exact: true })).toBeVisible();
-    await unpick();
-    await expectPixel(h, 'topCanvas', INSIDE, null);
+    await unpick(h);
     expect(await h.evaluate(() => localStorage.getItem('hs.hider'))).toBe(null);
-    await h.mouse.click(mitte.x, mitte.y);
+    // (the zone stays on the map: the hider still stands in it)
+    await expectPixel(h, 'topCanvas', INSIDE, ZONE);
+
+    // ── Out of reach of every station: said, and nothing is drawn ──
+    await walk(FAR);
+    await expectPixel(h, 'topCanvas', INSIDE, null);
+    await tab(h, 'hider');
+    await expect(zone.locator('.h-zone')).toHaveClass(/\bout\b/);
+    await expect(zone.locator('.h-zone')).toHaveText(
+        '✗ You are not in the hiding zone of any station. A zone reaches 402 m from its station.',
+    );
+    // (the nearest one can be chosen all the same: the hider may be on the way)
+    await expect(offer).toHaveCount(1);
+    await expect(offer).toContainText('Mitte');
+    await expect(offer).toContainText(`the station nearest to you · ${dist(FAR, STATIONS.Mitte)}`);
+    await expect(zone).toContainText('Which station are you hiding at?');
+    await shot(h, '4b-nowhere');
+    await walk(HIDER);
+    await expect(offer).toContainText(`${dist(HIDER, STATIONS.Mitte)} from you`);
+
+    await tab(h, 'map');
+    const again = await screenPoint(h, STATIONS.Mitte);
+    await h.mouse.click(again.x, again.y);
     await popup(h).getByRole('button', { name: 'My station', exact: true }).click();
     await expect(popup(h).getByRole('button', { name: 'Not my station' })).toBeVisible();
-    await unpick();
+    await unpick(h);
     await expectPixel(h, 'topCanvas', INSIDE, ZONE);
 
     // ── The hider walks out of the zone ──
-    await h.context().setGeolocation({ latitude: FAR[0], longitude: FAR[1], accuracy: 8 });
+    await walk(FAR);
     await tab(h, 'hider');
     const out = geo.geoDist(...FAR, ...STATIONS.Mitte);
     await expect(zone.locator('.h-zone')).toHaveClass(/\bout\b/);
@@ -246,6 +292,157 @@ test('a hider reads off their page what they need to answer: the hiding zone, th
     await expect(card(h, 'Where I am')).toContainText('At the pin');
     await expect(zone.locator('.h-zone')).toHaveClass(/\bin\b/);
     await expect(hud(h)).toBeHidden();
+});
+
+// ══ Several stations within reach ═════════════════════════════════════════════
+// The line T3 of the test network: Hafen, Markt and Burg about 200 m apart,
+// Ende a kilometre further on
+const DENSE = {
+    Hafen: [52.42, 13.25],
+    Markt: [52.42, 13.253],
+    Burg: [52.42, 13.256],
+    Ende: [52.42, 13.27],
+};
+// Between Hafen and Markt, a little nearer to Hafen
+const AMONG = [52.42, 13.2512];
+const RADIUS = 0.25 * 1609.344;
+const reach = (factor) => geo.geoFormatDist(RADIUS * factor);
+// A place this far (m) from a station, due north / east
+const north = ([lat, lng], metres) => geo.geoDest(lat, lng, 0, metres);
+const east = ([lat, lng], metres) => geo.geoDest(lat, lng, 90, metres);
+const west = ([lat, lng], metres) => geo.geoDest(lat, lng, 270, metres);
+
+test('where hiding zones overlap the hider chooses their station from the ones they stand in; a curse makes the zone another size', async ({
+    browser,
+}) => {
+    await createMap('Dicht', { route: ['T1', 'T2', 'T3'], gz: ['o:R62422'] });
+    const seekers = await open(browser, { phone: true });
+    await startGame(seekers, 'Runde', 'pw');
+    const h = await openHider(browser, AMONG, 13);
+    await tab(h, 'hider');
+    await card(h, 'Where I am').getByRole('button', { name: 'Use GPS' }).click();
+
+    // ── Every station whose zone the hider is in, nearest first ──
+    const zone = card(h, 'My hiding zone');
+    const offers = zone.locator('.item');
+    await expect(zone.locator('.h-zone')).toHaveClass(/\bin\b/);
+    await expect(zone.locator('.h-zone')).toHaveText(
+        'You are in the hiding zones of 3 stations. A zone reaches 402 m.',
+    );
+    await expect(offers.locator('.item-text > span:first-child')).toHaveText([
+        'Hafen',
+        'Markt',
+        'Burg',
+    ]);
+    await expect(offers.locator('.item-sub')).toHaveText(
+        ['Hafen', 'Markt', 'Burg'].map((name) => `${dist(AMONG, DENSE[name])} from you`),
+    );
+    await expect(offers.getByRole('button', { name: 'My station' })).toHaveCount(3);
+    // (which of them it is, is the hider's to say – the rules want one)
+    await expect(zone).toContainText('Your hiding zone is centred on one station');
+    expect(await h.evaluate(() => localStorage.getItem('hs.hider'))).toBe(null);
+    await shot(h, '6-several');
+
+    // ── … and their zones are on the map, without anything being chosen ──
+    await tab(h, 'map');
+    await showOnMap(h, DENSE.Markt, 15);
+    const westOfHafen = west(DENSE.Hafen, 300); // in Hafen's zone only
+    const eastOfBurg = east(DENSE.Burg, 300); // in Burg's only
+    const northOfMarkt = north(DENSE.Markt, 280); // in all three
+    await expectPixel(h, 'topCanvas', westOfHafen, ZONE);
+    await expectPixel(h, 'topCanvas', eastOfBurg, ZONE);
+    await expectPixel(h, 'topCanvas', northOfMarkt, ['#8250df', 1 - 0.86 ** 3]);
+    // (not the zone of a station the hider is out of reach of)
+    await showOnMap(h, DENSE.Ende, 15);
+    await expectPixel(h, 'topCanvas', north(DENSE.Ende, 200), null);
+    await shot(h, '7-zones');
+
+    // ── One of them is chosen: from then on it is the only zone ──
+    await tab(h, 'hider');
+    await offers.filter({ hasText: 'Markt' }).getByRole('button', { name: 'My station' }).click();
+    await expect(zone.locator('.h-station')).toContainText('Markt');
+    const away = dist(AMONG, DENSE.Markt);
+    await expect(zone.locator('.h-zone')).toHaveText(
+        `✓ Inside the hiding zone: ${away} from the station, the zone reaches 402 m`,
+    );
+    await expect(row(h, 'My hiding zone', 'Transit line')).toContainText('T3');
+    await tab(h, 'map');
+    await showOnMap(h, DENSE.Markt, 15);
+    await expectPixel(h, 'topCanvas', northOfMarkt, ZONE);
+    await expectPixel(h, 'topCanvas', westOfHafen, null);
+    await expectPixel(h, 'topCanvas', eastOfBurg, null);
+
+    // ── Curses that change the zone ──
+    await tab(h, 'hider');
+    await expect(zone).toContainText('Curses I played that change my zone');
+    const tiny = zone.getByRole('button', { name: 'Tiny Home: half as far' });
+    const prosperous = zone.getByRole('button', { name: 'Prosperous Home: 1½ times as far' });
+    await expect(tiny).toHaveAttribute('aria-pressed', 'false');
+    // Tiny Home: half as far
+    await tiny.click();
+    await expect(tiny).toHaveAttribute('aria-pressed', 'true');
+    await expect(zone.locator('.h-zone')).toHaveText(
+        `✓ Inside the hiding zone: ${away} from the station, the zone reaches ${reach(0.5)}`,
+    );
+    await tab(h, 'map');
+    await expectPixel(h, 'topCanvas', northOfMarkt, null);
+    await expectPixel(h, 'topCanvas', north(DENSE.Markt, 150), ZONE);
+    // … and a hider who is further away than that is told
+    const walk = (to) =>
+        h.context().setGeolocation({ latitude: to[0], longitude: to[1], accuracy: 8 });
+    await walk(east(DENSE.Markt, 250));
+    await tab(h, 'hider');
+    await expect(zone.locator('.h-zone')).toHaveClass(/\bout\b/);
+    await expect(zone.locator('.h-zone')).toContainText(`the zone reaches ${reach(0.5)}`);
+    // Prosperous Home: half as far again
+    await tiny.click();
+    await prosperous.click();
+    await expect(zone.locator('.h-zone')).toHaveClass(/\bin\b/);
+    await expect(zone.locator('.h-zone')).toContainText(`the zone reaches ${reach(1.5)}`);
+    await walk(east(DENSE.Markt, 550));
+    await expect(zone.locator('.h-zone')).toHaveClass(/\bin\b/);
+    await walk(east(DENSE.Markt, 620));
+    await expect(zone.locator('.h-zone')).toHaveClass(/\bout\b/);
+    // (both: half of one and a half)
+    await tiny.click();
+    await expect(zone.locator('.h-zone')).toContainText(`the zone reaches ${reach(0.75)}`);
+    await shotOf(zone, '8a-curses');
+    await tiny.click();
+    // On the map the circle and the station's popup go by it
+    await tab(h, 'map');
+    await showOnMap(h, DENSE.Markt, 15);
+    await expectPixel(h, 'topCanvas', north(DENSE.Markt, 560), ZONE);
+    await expectPixel(h, 'topCanvas', north(DENSE.Markt, 640), null);
+    const markt = await screenPoint(h, DENSE.Markt);
+    await h.mouse.click(markt.x, markt.y);
+    await expect(popup(h).locator('.popup-name')).toContainText('Markt');
+    await expect(popup(h).locator('.popup-note')).toHaveText(
+        `The circle is its hiding zone (${reach(1.5)}).`,
+    );
+    await unpick(h);
+    await shot(h, '8-curse');
+
+    // ── Kept on the phone with the station – and gone with it ──
+    expect(await h.evaluate(() => JSON.parse(localStorage.getItem('hs.hider')))).toMatchObject({
+        st: DENSE.Markt,
+        zc: ['prosperous'],
+    });
+    await reload(h);
+    await tab(h, 'hider');
+    await expect(prosperous).toHaveAttribute('aria-pressed', 'true');
+    await expect(zone.locator('.h-zone')).toContainText(reach(1.5));
+    // Another station (the Move card): another zone, of the plain size
+    await walk(AMONG);
+    await card(h, 'Where I am').getByRole('button', { name: 'Use GPS' }).click();
+    await zone.getByRole('button', { name: 'Not my station' }).click();
+    await expect(offers).toHaveCount(3);
+    await offers.filter({ hasText: 'Hafen' }).getByRole('button', { name: 'My station' }).click();
+    await expect(zone.locator('.h-zone')).toHaveText(
+        `✓ Inside the hiding zone: ${dist(AMONG, DENSE.Hafen)} from the station, the zone reaches 402 m`,
+    );
+    await expect(prosperous).toHaveAttribute('aria-pressed', 'false');
+    // Nothing of it reached the seekers' game
+    expect((await state(seekers)).ban).toEqual([]);
 });
 
 test('the distance to the seekers: from the question they sent, or from a tap on the map', async ({

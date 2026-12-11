@@ -26,7 +26,7 @@ Open the page, enter the game's password, and the screen is the map. Two chips a
 
 1. **Ask a question** lists the categories of your game size and the questions in each. A row tells you your own side of the question where there is one – your nearest museum, your distance to the coast – and how often it has been asked already, since asking again costs more.
 2. Pick one and its card is on the map: the sentence to ask, what it is measured from, its outline on the map, what the hider draws for it and how long they have.
-3. **Ask** copies the text for the hider – the sentence and whatever they need to answer it: your nearest museum, your distance to the border, and for Radar, Thermometer and Tentacles the coordinates of where you are – and starts the answer clock.
+3. **Ask** copies the text for the hider – the sentence and whatever they need to answer it: your nearest museum, your distance to the border, and the coordinates of where you are (not for photos) – and starts the answer clock. The 📋 button on the question's card, in the list of questions and in its popup copies it again.
 4. Tap the **answer** you get. Stations that cannot be the hider's are ruled out, and the part of the map where the hider cannot be is shaded. _Veto_ and _Can't answer_ are noted the same way; for _Randomize_ the app draws the replacement question of the same category.
 
 The app tells you what an answer ruled out once you have it. It never tells you what a question _would_ do, or which one to ask: that is yours to work out, as it is with a paper map.
@@ -62,16 +62,18 @@ The **Game** page keeps the clocks: the hiding period for your game size, then t
 
 Curses that change what may be asked are kept track of here, too: blocked questions and categories (greyed out when you choose a question), the category your die blocked for Spotty Memory, with a reminder to roll again after each question, and questions that cost an extra card for a while.
 
+So are the two curses of the expansion pack that change the **hiding zone**: _Prosperous Home_ (the zone reaches 1½ times as far) and _Tiny Home_ (half as far). The circle around a station is drawn at the size it has now. A bigger zone keeps stations possible that the plain one would rule out; a smaller one rules out nothing more, because an answer from before the curse may have come from anywhere in the full zone. A new round starts with the plain zone.
+
 ## For hiders
 
 Hiders need no password. Opening the page without joining shows the **map of the running game** – play area, lines, stations, game size, and the places the seekers struck off or added – and nothing the seekers have asked or worked out. Tapping a station says whether it is inside the play area and gives its exact coordinates to copy.
 
 The **Hider** page says what that map has to say about the spot you stand on, so that you can answer a question without measuring on a map:
 
-- **My hiding zone** – choose your station, and the page says how far you are from it and whether that is inside its hiding zone (by the plain radius of the rulebook), with the lines that stop there and the length of its name. The zone stays drawn on the map.
+- **My hiding zone** – the stations whose hiding zone you stand in are listed, nearest first, and their zones are drawn on the map. Where zones overlap the rules leave it to you which station is yours: choose it, and the page says how far you are from it and whether that is inside its zone (by the plain radius of the rulebook), with the lines that stop there and the length of its name. Out of reach of every station, it says so. If you played _Tiny Home_ or _Prosperous Home_, tick it and the zone is the size the curse made it. After a _Move_, let go of the station and choose the new one.
 - **The seekers** – your distance to them, for Radar, Thermometer and Tentacles. Paste the question they sent (it carries their coordinates) or tap the map where they are; a thermometer gives two distances, to where they started and to where they arrived.
 - **My nearest places** – the nearest place of every kind the questions ask about, with its distance. A kind opens into the next-nearest ones, for Tentacles.
-- **Divisions I am in** and **my distance to borders and lines** – the administrative divisions of the game, the borders, the coast, the nearest water and high-speed line.
+- **Divisions I am in** and **my distance to borders and lines** – the administrative divisions of the game, the borders, the coast, the nearest water and high-speed line. What lies outside the play area does not exist for a question, so a map inside one country has no international border: the row says _None on this map_. Such a question can still be asked – the answer is that there is nothing to compare, and the hider draws all the same.
 
 It is worked out with the same code and the same map data as the seekers' side of a question, so the two agree. These are facts about where you are; the page does not say where an answer would be a different one, or where to stand.
 

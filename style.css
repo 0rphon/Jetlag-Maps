@@ -1288,6 +1288,38 @@ body:not(.mode-maker) #busRouteList [data-act='remove'] {
     font-weight: 700;
 }
 
+/* a row of the log, with its quick copy beside it */
+.log-line {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    border-bottom: 1px solid var(--border);
+}
+
+.log-line .log-row {
+    flex: 1;
+    min-width: 0;
+    border-bottom: 0;
+}
+
+.q-copy {
+    flex: none;
+    white-space: nowrap;
+}
+
+/* (in the log there is room for the sign alone) */
+.q-copy.icon {
+    width: 44px;
+    min-height: 40px;
+    padding-left: 0;
+    padding-right: 0;
+    font-size: 16px;
+}
+
+.popup-actions {
+    margin-top: 8px;
+}
+
 .log-item.off .log-row {
     opacity: 0.6;
 }
@@ -1504,6 +1536,12 @@ body:not(.mode-maker) #busRouteList [data-act='remove'] {
     flex-wrap: wrap;
     gap: 6px;
     margin-top: 8px;
+}
+
+/* What stands under a list of the page: the curses of the zone, null answers */
+#hiderPage .h-row + .hint,
+#hiderPage .h-null {
+    margin-top: 10px;
 }
 
 #hiderPage .card > .item:last-child,

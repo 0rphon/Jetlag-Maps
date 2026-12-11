@@ -62,9 +62,20 @@ function hfNearest(set, at, count) {
 // By the letter of the rules: the plain radius around the station's place on
 // the map. (The seekers' side takes a zone a little bigger, so that it never
 // rules a station out by a hair – qeZoneRadius.)
-function hfZone(world, station, at) {
+// radius: how far the zone reaches – the game's, or what a curse made of it
+function hfZone(station, at, radius) {
     const d = geoDist(at[0], at[1], station.lat, station.lng);
-    return { d, radius: world.zoneRadius, inside: d <= world.zoneRadius };
+    return { d, radius, inside: d <= radius };
+}
+
+// The stations whose hiding zone a spot is in, nearest first → [{ station, d }]
+// Zones overlap where stations are close: a hider can stand in several, and
+// only one of them is theirs – which one, the rules leave to the hider.
+function hfZonesAt(stations, at, radius) {
+    return stations
+        .map((station) => ({ station, d: geoDist(at[0], at[1], station.lat, station.lng) }))
+        .filter(({ d }) => d <= radius)
+        .sort((a, b) => a.d - b.d);
 }
 
 // The coordinates in a text – the question the seekers sent, a position
@@ -88,5 +99,5 @@ function hfParsePoints(text) {
 }
 
 if (typeof module !== 'undefined') {
-    module.exports = { hfFacts, hfNearest, hfZone, hfParsePoints };
+    module.exports = { hfFacts, hfNearest, hfZone, hfZonesAt, hfParsePoints };
 }

@@ -26,6 +26,21 @@ const Q_ANSWER_MIN = 5;
 const qSizeOf = (size) => (Object.hasOwn(Q_SIZES, size) ? size : Q_DEFAULT_SIZE);
 const qZoneRadius = (size) => Q_SIZES[qSizeOf(size)].zoneMiles * Q_MILE;
 
+// ── Curses that change the hiding zone ────────────────────────────────────────
+// Two curses of the expansion pack make the hider's zone another size for the
+// rest of the round. By how much the zone's radius is multiplied:
+const Q_ZONE_CURSES = { tiny: 0.5, prosperous: 1.5 };
+const Q_ZONE_CURSE_KEYS = Object.keys(Q_ZONE_CURSES);
+const qZoneCurses = (keys) => Q_ZONE_CURSE_KEYS.filter((key) => keys?.includes(key));
+
+// The zone as it is now, with these curses played
+const qZoneFactor = (keys) => qZoneCurses(keys).reduce((f, key) => f * Q_ZONE_CURSES[key], 1);
+// The biggest the zone can have been at any time of the round, in whatever
+// order the curses came: an answer may have been given from anywhere in it.
+// (A zone that was made smaller was the full one before.)
+const qZoneReachFactor = (keys) =>
+    qZoneCurses(keys).reduce((f, key) => f * Math.max(1, Q_ZONE_CURSES[key]), 1);
+
 // ── Which size suits a map ────────────────────────────────────────────────────
 // The rulebook's rule of thumb, by the stations of a map and by the size of
 // its play area: from the first number on a game is medium, from the second
@@ -475,6 +490,11 @@ if (typeof module !== 'undefined') {
         Q_ADMIN_LEVELS,
         qSizeOf,
         qZoneRadius,
+        Q_ZONE_CURSES,
+        Q_ZONE_CURSE_KEYS,
+        qZoneCurses,
+        qZoneFactor,
+        qZoneReachFactor,
         Q_SIZE_GUIDE,
         Q_SQ_MILE_KM2,
         qSuggestSize,

@@ -55,6 +55,14 @@ const NETWORK = {
         { lat: 52.45, lon: 13.4, name: 'Tempelhof' },
         { lat: 52.4, lon: 13.4, name: 'Lichtenrade' },
     ],
+    // A dense stretch, for hiding zones that overlap: three stations about
+    // 200 m apart and one well away from them. Only maps that ask for it have it.
+    T3: [
+        { lat: 52.42, lon: 13.25, name: 'Hafen' },
+        { lat: 52.42, lon: 13.253, name: 'Markt' },
+        { lat: 52.42, lon: 13.256, name: 'Burg' },
+        { lat: 52.42, lon: 13.27, name: 'Ende' },
+    ],
 };
 
 function syntheticRoute(ref) {

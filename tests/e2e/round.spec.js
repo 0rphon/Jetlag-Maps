@@ -4,6 +4,7 @@
 // the results of the rounds played, and the curses that change what
 // may be asked.
 
+const geo = require('../../js/geo.js');
 const {
     test,
     expect,
@@ -450,4 +451,87 @@ test('Overflowing Chalice makes the next three questions dearer; Spotty Memory b
     ).toBeVisible();
     await synced(page);
     expect((await serverState(page)).ban).toEqual([]);
+});
+
+// ══ Curses that change the hiding zone ════════════════════════════════════════
+test('a curse that changes the hiding zone: the circle around a station goes by it, and a bigger zone keeps stations possible', async ({
+    browser,
+}) => {
+    const a = await startNetworkGame(browser);
+    const b = await open(browser, { wait: 'gate', phone: true });
+    await joinGame(b, 'pw');
+    await ready(b);
+    const RADIUS = 0.25 * 1609.344;
+    const reach = (page) => page.evaluate(() => [qZoneRadiusNow(), qWorld().zoneRadius]);
+    const all = Object.keys(STATIONS);
+    const withoutMitte = all.filter((name) => name !== 'Mitte');
+
+    // 1100 m east of Mitte: all of its zone (402 m) is within a mile of the
+    // seekers, so "not within a mile" rules it out
+    await pin(a, geo.geoDest(...STATIONS.Mitte, 90, 1100), 'east of Mitte');
+    await ask(a, 'radar:1');
+    await answer(a, 'no');
+    await expectCandidates(a, withoutMitte);
+    await synced(a);
+    await expectCandidates(b, withoutMitte);
+
+    // ── Prosperous Home: the hider's zone reaches half as far again ──
+    await tab(a, 'game');
+    await expect(cards(a)).toContainText('Curses that change the hiding zone (expansion pack):');
+    await cards(a)
+        .getByRole('button', { name: /Prosperous Home/ })
+        .click();
+    await expect(cards(a).locator('.item')).toHaveText([
+        /🏠 Prosperous Home: the hiding zone reaches 1½ times as far/,
+    ]);
+    await expect(cards(a)).toContainText(
+        `A hiding zone reaches ${geo.geoFormatDist(RADIUS * 1.5)} now.`,
+    );
+    await expect(cards(a).getByRole('button', { name: /Prosperous Home/ })).toHaveCount(0);
+    expect((await state(a)).ban).toEqual(['zone:prosperous']);
+    expect(await reach(a)).toEqual([RADIUS * 1.5, RADIUS * 1.5]);
+    // … whose far side is more than a mile from the seekers: Mitte is back,
+    // on every phone
+    await expectCandidates(a, all);
+    await synced(a);
+    await expectCandidates(b, all);
+    expect(await reach(b)).toEqual([RADIUS * 1.5, RADIUS * 1.5]);
+    // The circle of a station says how far it reaches
+    await b.evaluate(() => stationShow(stationList.find((s) => s.name === 'Zoo')));
+    await expect(b.locator('.leaflet-popup .popup-note')).toHaveText(
+        `The circle is its hiding zone (${geo.geoFormatDist(RADIUS * 1.5)}).`,
+    );
+
+    // The curse is taken off again (put in by mistake): Mitte is out again
+    await cards(a).locator('.item [data-act="rd-zone-off"]').click();
+    await expect(cards(a).locator('.item')).toHaveCount(0);
+    await expectCandidates(a, withoutMitte);
+    expect(await reach(a)).toEqual([RADIUS, RADIUS]);
+
+    // ── Tiny Home: half as far – the circle shrinks; what was ruled out with
+    // the full zone stays as it is, and nothing more goes by the smaller one
+    // (an answer from before the curse may have come from the full zone) ──
+    await cards(a)
+        .getByRole('button', { name: /Tiny Home/ })
+        .click();
+    await expect(cards(a).locator('.item')).toHaveText([
+        /🏠 Tiny Home: the hiding zone reaches half as far/,
+    ]);
+    expect(await reach(a)).toEqual([RADIUS * 0.5, RADIUS]);
+    await expectCandidates(a, withoutMitte);
+    await synced(a);
+    await expect(b.locator('.leaflet-popup .popup-note')).toHaveText(
+        `The circle is its hiding zone (${geo.geoFormatDist(RADIUS * 0.5)}).`,
+    );
+
+    // ── A new round: the zones are their plain size again ──
+    await round(a).getByRole('button', { name: 'Seeking starts now' }).click();
+    await round(a).getByRole('button', { name: 'New round …' }).click();
+    await dialog(a).getByRole('button', { name: 'New round' }).click();
+    await expect(status(a)).toHaveText('New round');
+    expect((await state(a)).ban).toEqual([]);
+    expect(await reach(a)).toEqual([RADIUS, RADIUS]);
+    await expect(cards(a).locator('.item')).toHaveCount(0);
+    await synced(a);
+    await expect.poll(() => reach(b)).toEqual([RADIUS, RADIUS]);
 });

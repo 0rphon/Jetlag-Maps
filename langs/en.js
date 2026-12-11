@@ -288,6 +288,10 @@ const LANG = {
     btn_curse_spotty_again: 'Spotty Memory: rolled again – change the category …',
     curses_spotty_choose: 'Roll your die. Which category did it pick?',
     btn_curse_chalice: 'Overflowing Chalice: the next 3 questions',
+    curses_zone_hint: 'Curses that change the hiding zone (expansion pack):',
+    btn_curse_tiny: 'Tiny Home: the hiding zone reaches half as far',
+    btn_curse_prosperous: 'Prosperous Home: the hiding zone reaches 1½ times as far',
+    curses_zone_now: 'A hiding zone reaches {0} now.',
     ban_cat: 'All of {0}',
     ban_spotty: '(Spotty Memory – roll again after every question)',
     ban_chalice: 'Overflowing Chalice: one more card for {0} more question(s)',
@@ -596,6 +600,8 @@ const LANG = {
     btn_q_cannot: "Can't answer",
     btn_q_withdraw: 'Withdraw',
     btn_q_copy: 'Copy',
+    btn_q_copy_title: 'Copy the question for the hider',
+    btn_q_copy_all: 'Copy the question',
     btn_q_show: 'Go to it',
     q_pop_answer: 'Answer: {0}',
     q_pop_from: 'Asked from',
@@ -647,6 +653,13 @@ const LANG = {
     status_hider_station_none:
         'Which station are you hiding at? Tap it on the map (or in Stations) and choose “My station”.',
     status_hider_station_near: 'the station nearest to you · {0}',
+    status_hider_station_away: '{0} from you',
+    status_hider_station_choose:
+        'Your hiding zone is centred on one station – the one you choose as yours. The zones you are in are on the map.',
+    status_hider_zone_none:
+        'You are not in the hiding zone of any station. A zone reaches {0} from its station.',
+    status_hider_zone_one: 'You are in the hiding zone of one station. A zone reaches {0}.',
+    status_hider_zone_many: 'You are in the hiding zones of {0} stations. A zone reaches {1}.',
     btn_hider_station: 'My station',
     btn_hider_station_off: 'Not my station',
     btn_hider_show: 'Show',
@@ -655,6 +668,11 @@ const LANG = {
     status_hider_zone_out:
         'Outside the hiding zone: {0} from the station, the zone reaches {1} – {2} too far',
     status_hider_namelen: '{0} characters',
+    status_hider_curses: 'Curses I played that change my zone (expansion pack):',
+    btn_hider_tiny: 'Tiny Home: half as far',
+    btn_hider_prosperous: 'Prosperous Home: 1½ times as far',
+    status_hider_null:
+        '“None on this map” can still be asked: you answer that there is nothing to compare, and still draw your cards.',
     status_hider_seekers_hint:
         'Radar, Thermometer and Tentacles are about your distance to the seekers. Paste the question they sent – it comes with their coordinates – or tap the map where they are.',
     status_hider_paste: 'Question or coordinates',

@@ -372,16 +372,31 @@ function qShareText(record) {
     } else if (ref.ok && ['near', 'dist', 'border', 'admin'].includes(def.type)) {
         lines.push(plain(qRefHtml(record, def, ref, true)));
     }
-    // Where the seekers are, for the questions that are about the distance to
-    // them: the hider can measure it (on a map, or with the hider's page)
-    const spot = (point) => `${point[0].toFixed(5)}, ${point[1].toFixed(5)}`;
+    // Where the seekers were when they asked: the hider can measure from
+    // there and check what the seekers say of their side – on a map, or with
+    // the hider's page, which reads the coordinates out of the pasted text.
+    // (A photo is not asked from anywhere.)
     if (def.type === 'thermo' && record.from && record.at) {
-        lines.push(`${spot(record.from)} → ${spot(record.at)}`);
-    } else if (['radar', 'tent', 'tentline'].includes(def.type) && record.at) {
-        lines.push(spot(record.at));
+        lines.push(`${qSpotText(record.from)} → ${qSpotText(record.at)}`);
+    } else if (def.cat !== 'photos' && record.at) {
+        lines.push(qSpotText(record.at));
     }
     if (def.cat === 'photos') lines.push(t('qh_ph_' + def.name));
     return lines.filter(Boolean).join('\n');
+}
+
+// Coordinates as they are written everywhere in the app
+const qSpotText = (point) => `${point[0].toFixed(5)}, ${point[1].toFixed(5)}`;
+
+// What the hider is told when a thermometer starts
+const qStartText = (record) =>
+    tf('q_thermo_start_text', fmtMiles(qDef(record.k).miles), qSpotText(record.from));
+
+// A small button that copies a question's text once more. icon: the sign
+// alone, where there is no room for the word (a row of the log)
+function qCopyButton(text, icon = false) {
+    const title = esc(t('btn_q_copy_title'));
+    return `<button type="button" class="ghost small q-copy${icon ? ' icon' : ''}" data-copy="${esc(text)}" title="${title}" aria-label="${title}">📋${icon ? '' : ' ' + esc(t('btn_q_copy'))}</button>`;
 }
 
 function qAsk() {
@@ -395,7 +410,7 @@ function qAsk() {
         // the journey starts; the question is asked on arrival
         qDraft = null;
         qPut(record);
-        copyText(tf('q_thermo_start_text', fmtMiles(def.miles), record.from.join(', ')));
+        copyText(qStartText(record));
         setStatus(t('status_thermo_started'), 'ok');
         return;
     }
@@ -645,7 +660,7 @@ function qPendingHtml(record) {
                 ${def.cat === 'photos' ? '' : act('q-cannot', 'btn_q_cannot')}
             </div>
             <div class="hud-foot">
-                <button type="button" class="ghost small" data-copy="${esc(qShareText(record))}">${esc(t('btn_q_copy'))}</button>
+                ${qCopyButton(qShareText(record))}
                 <span class="grow"></span>
                 ${act('q-withdraw', 'btn_q_withdraw')}
             </div>
@@ -676,7 +691,8 @@ function qTravelHtml(record) {
             ${qWhereHtml()}
             ${note ? `<div class="hud-note need">${esc(note)}</div>` : ''}
             <div class="hud-foot">
-                <span class="hud-cost">${esc(qCostText(def))}</span>
+                ${qCopyButton(qStartText(record))}
+                <span class="hud-cost grow">${esc(qCostText(def))}</span>
                 <button type="button" class="primary" data-act="q-arrive" data-id="${id}"${
                     there && !asked ? '' : ' disabled'
                 }>${esc(t('btn_ask_now'))}</button>
@@ -760,14 +776,17 @@ function qLogItemHtml(record) {
     }
     return `
         <div class="log-item${open ? ' open' : ''}${record.off ? ' off' : ''}">
-            <button type="button" class="item log-row" data-act="q-log" data-id="${id}">
-                <span class="log-num" style="background:${Q_COLORS[def.cat]}">${qNumber(record)}</span>
-                <div class="item-text">
-                    <div>${Q_CATEGORIES[def.cat].icon} ${esc(qTitle(record))}</div>
-                    <div class="item-sub">${sub.join(' · ')}</div>
-                </div>
-                <span class="chev">${open ? '⌄' : '›'}</span>
-            </button>
+            <div class="log-line">
+                <button type="button" class="item log-row" data-act="q-log" data-id="${id}">
+                    <span class="log-num" style="background:${Q_COLORS[def.cat]}">${qNumber(record)}</span>
+                    <div class="item-text">
+                        <div>${Q_CATEGORIES[def.cat].icon} ${esc(qTitle(record))}</div>
+                        <div class="item-sub">${sub.join(' · ')}</div>
+                    </div>
+                    <span class="chev">${open ? '⌄' : '›'}</span>
+                </button>
+                ${qCopyButton(qShareText(record), true)}
+            </div>
             ${detail}
         </div>`;
 }
@@ -908,9 +927,10 @@ function qRenderAll() {
     if (sheetTab === 'ask') qPickerRender();
 }
 
-// The clocks of the cards, once a second
+// The clocks of the cards, once a second. (On a slow connection the second
+// can be up before the scripts after this one have arrived – modes.js.)
 setInterval(() => {
-    if (!inGame()) return;
+    if (typeof inGame !== 'function' || !inGame()) return;
     document.querySelectorAll('[data-timer]').forEach((el) => {
         const record = qRecord(el.dataset.timer);
         if (!record?.t0) return;
@@ -994,7 +1014,10 @@ function qPopupHtml(record) {
         <div class="popup-type">${facts.filter(Boolean).map(esc).join(' · ')}</div>
         ${refHtml ? `<div class="popup-ref">${refHtml}</div>` : ''}
         ${record.from ? spot('q_pop_start', record.from) : ''}
-        ${spot(record.from ? 'q_pop_end' : 'q_pop_from', record.at)}`;
+        ${spot(record.from ? 'q_pop_end' : 'q_pop_from', record.at)}
+        <div class="popup-actions">
+            <button type="button" class="popup-copy" data-copy="${esc(qShareText(record))}">📋 ${esc(t('btn_q_copy_all'))}</button>
+        </div>`;
 }
 
 // The open popup shows a question that has just changed (or is gone)

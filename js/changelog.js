@@ -1,6 +1,14 @@
 const CHANGELOG = [
     {
         date: '2026-12-11',
+        text: 'Hider page: the stations whose hiding zone you stand in are listed and their zones are on the map right away – where zones overlap you choose which station is yours – and it says so when you are out of reach of every station. The expansion pack\'s curses that change the hiding zone are in: Prosperous Home (1½ times as far) and Tiny Home (half as far), for the hider on their page and for the seekers on the Game page. "None on this map" now says that the question can still be asked',
+    },
+    {
+        date: '2026-12-11',
+        text: 'The text that is copied for the hider ends with your coordinates for every question but photos, and a 📋 button copies it again: on the card of the question, in the list of questions and in the popup of "Go to it"',
+    },
+    {
+        date: '2026-12-11',
         text: 'Map maker: drawing a play area has its buttons on the map now (Done, Undo, Cancel) instead of in the panel. A corner can be dragged, or tapped and deleted, the small dots add a corner in between, and the ✏️ of a drawn area lets you change it later. The game size that suits the map – by the size of the play area and the number of stations – is marked with a ★',
     },
     {

@@ -20,10 +20,12 @@
 // Facts about one spot, and no more: nothing here says where an answer would
 // change, or where to stand.
 
-// The hider's station: { game, st: [lat, lng] } – kept on this device, and
-// only for the game it was chosen in
+// The hider's station and the curses they played on its zone:
+// { game, st: [lat, lng], zc: ['tiny'] } – kept on this device, and only for
+// the game it was chosen in
 const HIDER_KEY = 'hs.hider';
 const HIDER_STATION_COLOR = '#8250df';
+const HIDER_ZONE_FILL = 'rgba(130, 80, 223, 0.14)';
 const HIDER_SEEKERS_COLOR = '#bc4c00';
 // How many of the nearest places of a kind are listed
 const HIDER_LIST = 8;
@@ -52,6 +54,7 @@ function hiderStation() {
     return hit && hit.d <= QG_OUT_REACH_M ? hit.point : null;
 }
 
+// Another station is another zone: the curses played on the last one go
 function hiderSetStation(station) {
     if (!viewingGameMap()) return;
     if (station) {
@@ -60,9 +63,41 @@ function hiderSetStation(station) {
     } else {
         localStorage.removeItem(HIDER_KEY);
     }
+    hiderZoneChanged();
+}
+
+function hiderZoneChanged() {
     topCanvas.redraw();
     stationPopupRefresh();
     hiderRender();
+}
+
+// ── The size of the hider's zone ──────────────────────────────────────────────
+// The game's radius – unless the hider played a curse that changes their zone
+// (questions.js: Q_ZONE_CURSES). Which ones, the hider says here.
+const hiderZoneCurses = () => (hiderStation() ? qZoneCurses(hiderStored()?.zc) : []);
+const hiderZoneRadius = () => qZoneRadius(gameSize) * qZoneFactor(hiderZoneCurses());
+
+function hiderSetZoneCurse(key, on) {
+    const stored = hiderStored();
+    if (!stored || !hiderStation() || !Q_ZONE_CURSE_KEYS.includes(key)) return;
+    const zc = qZoneCurses([...hiderZoneCurses().filter((k) => k !== key), ...(on ? [key] : [])]);
+    localStorage.setItem(HIDER_KEY, JSON.stringify({ ...stored, zc }));
+    hiderZoneChanged();
+}
+
+// ── The zones the hider stands in ─────────────────────────────────────────────
+// While no station is chosen: every station whose hiding zone the hider is in
+// → [{ station, d }], nearest first. Asked for with every redraw of the map,
+// so the answer is kept while nothing changed.
+let _hiderHere = null;
+function hiderZonesHere(at) {
+    const radius = qZoneRadius(gameSize);
+    const key = `${at[0]},${at[1]},${radius}`;
+    if (_hiderHere?.key !== key || _hiderHere.stations !== stationList) {
+        _hiderHere = { key, stations: stationList, list: hfZonesAt(stationList, at, radius) };
+    }
+    return _hiderHere.list;
 }
 
 // The button in a station's popup (stations.js)
@@ -151,14 +186,18 @@ function hiderPositionChanged() {
 }
 
 // ── On the map ────────────────────────────────────────────────────────────────
-// The hiding zone of the hider's station, their pin, the seekers' spots
+// The hiding zone of the hider's station – while none is chosen, every zone
+// they stand in –, their pin, the seekers' spots
 function hiderPaint(ctx, view) {
     const station = hiderStation();
-    if (station) {
-        const radius = qZoneRadius(gameSize);
-        const { lat, lng } = station;
-        qpPaintRing(ctx, view, lat, lng, radius, '#ffffff', 'rgba(130, 80, 223, 0.14)');
+    const pos = qPosition();
+    const zone = ({ lat, lng }, radius) => {
+        qpPaintRing(ctx, view, lat, lng, radius, '#ffffff', HIDER_ZONE_FILL);
         qpPaintRing(ctx, view, lat, lng, radius, HIDER_STATION_COLOR);
+    };
+    if (station) zone(station, hiderZoneRadius());
+    else if (pos) {
+        for (const here of hiderZonesHere(qPoint(pos))) zone(here.station, qZoneRadius(gameSize));
     }
     if (hiderSeekers.length === 2) {
         qpPaintLink(ctx, view, hiderSeekers[0], hiderSeekers[1], HIDER_SEEKERS_COLOR);
@@ -172,7 +211,6 @@ function hiderPaint(ctx, view) {
             HIDER_SEEKERS_COLOR,
         );
     });
-    const pos = qPosition();
     if (pos?.src === 'pin') qpPaintSpot(ctx, view, [pos.lat, pos.lng], QP_PIN_COLOR);
 }
 
@@ -204,27 +242,64 @@ function hiderWhereHtml(pos) {
         </div>`;
 }
 
+// No station chosen yet. The rules centre the hiding zone on one station, and
+// leave it to the hider which: the ones whose zone they stand in are listed
+// (and drawn on the map), and one of them is picked.
+function hiderChooseHtml(at) {
+    const hint = `<p class="hint">${esc(t('status_hider_station_none'))}</p>`;
+    if (!at) return hint;
+    const reach = fmtDist(qZoneRadius(gameSize));
+    const offer = ({ station, d }, text) => `
+        <div class="item">
+            <span class="place-icon">🚉</span>
+            <span class="item-text">
+                <span>${esc(stationName(station))}</span>
+                <span class="item-sub">${esc(text)}</span>
+            </span>
+            <button type="button" class="ghost small" data-act="h-station" data-id="${esc(station.id)}">${esc(t('btn_hider_station'))}</button>
+        </div>`;
+
+    const here = hiderZonesHere(at);
+    if (!here.length) {
+        const near = stationNearest(at[0], at[1]);
+        return `
+            <div class="h-zone out">✗ ${esc(tf('status_hider_zone_none', reach))}</div>
+            ${near ? offer(near, tf('status_hider_station_near', fmtDist(near.d))) : ''}
+            ${hint}`;
+    }
+    const verdict =
+        here.length === 1
+            ? tf('status_hider_zone_one', reach)
+            : tf('status_hider_zone_many', here.length, reach);
+    return `
+        <div class="h-zone in">${esc(verdict)}</div>
+        ${here.map((hit) => offer(hit, tf('status_hider_station_away', fmtDist(hit.d)))).join('')}
+        <p class="hint">${esc(t('status_hider_station_choose'))}</p>`;
+}
+
+// The curses that change the zone, as buttons that are on or off
+function hiderCursesHtml() {
+    const played = hiderZoneCurses();
+    const button = (key, text) => {
+        const on = played.includes(key);
+        return `<button type="button" class="ghost small${on ? ' active' : ''}" data-act="h-curse" data-kind="${key}" aria-pressed="${on}">${esc(text)}</button>`;
+    };
+    return `
+        <p class="hint">${esc(t('status_hider_curses'))}</p>
+        <div class="h-buttons">
+            ${button('tiny', t('btn_hider_tiny'))}
+            ${button('prosperous', t('btn_hider_prosperous'))}
+        </div>`;
+}
+
 function hiderZoneHtml(at) {
     const station = hiderStation();
-    if (!station) {
-        const near = at ? stationNearest(at[0], at[1]) : null;
-        const offer = near
-            ? `<div class="item">
-                   <span class="place-icon">🚉</span>
-                   <span class="item-text">
-                       <span>${esc(stationName(near.station))}</span>
-                       <span class="item-sub">${esc(tf('status_hider_station_near', fmtDist(near.d)))}</span>
-                   </span>
-                   <button type="button" class="ghost small" data-act="h-station" data-id="${esc(near.station.id)}">${esc(t('btn_hider_station'))}</button>
-               </div>`
-            : '';
-        return `<p class="hint">${esc(t('status_hider_station_none'))}</p>${offer}`;
-    }
+    if (!station) return hiderChooseHtml(at);
 
-    const radius = qZoneRadius(gameSize);
+    const radius = hiderZoneRadius();
     let verdict = `<div class="h-zone">${esc(tf('status_hider_zone_size', fmtDist(radius)))}</div>`;
     if (at) {
-        const zone = hfZone(qWorld(), station, at);
+        const zone = hfZone(station, at, radius);
         verdict = zone.inside
             ? `<div class="h-zone in">✓ ${esc(tf('status_hider_zone_in', fmtDist(zone.d), fmtDist(radius)))}</div>`
             : `<div class="h-zone out">✗ ${esc(
@@ -248,7 +323,8 @@ function hiderZoneHtml(at) {
         <div class="h-row"><span>${esc(t('qn_line'))}</span><b>${station.lines.map(esc).join(' · ')}</b></div>
         <div class="h-row"><span>${esc(t('qn_namelen'))}</span><b>${esc(
             tf('status_hider_namelen', qeNameLength(stationName(station))),
-        )}</b></div>`;
+        )}</b></div>
+        ${hiderCursesHtml()}`;
 }
 
 function hiderSeekersHtml(at) {
@@ -290,7 +366,9 @@ function hiderRowProblem(def, ref, at) {
     if (ref.why === 'nothing') {
         // a division the map does not have / a spot that is in none of them
         const here = def.type === 'admin' && qWorld().admin[def.level];
-        return { text: t(here ? 'status_hider_no_division' : 'places_none') };
+        return here
+            ? { text: t('status_hider_no_division') }
+            : { text: t('places_none'), none: true };
     }
     if (ref.why === 'nodata') {
         const needs = qNeeds(def);
@@ -379,6 +457,13 @@ function hiderRender() {
     }
 
     const card = (title, body) => `<div class="card"><h2>${esc(t(title))}</h2>${body}</div>`;
+    // What the map does not have can be asked about all the same: the rules
+    // have the hider answer that there is nothing to compare, and draw
+    const rows = (list, html) =>
+        list.map((row) => html(row, at)).join('') +
+        (list.some((row) => hiderRowProblem(row.def, row.ref, at)?.none)
+            ? `<p class="hint h-null">${esc(t('status_hider_null'))}</p>`
+            : '');
     domPatch(
         box,
         `
@@ -389,9 +474,9 @@ function hiderRender() {
         </div>
         ${card('sec_hider_zone', hiderZoneHtml(at))}
         ${card('sec_hider_seekers', hiderSeekersHtml(at))}
-        ${card('sec_hider_places', facts.places.map((row) => hiderPlaceRowHtml(row, at)).join(''))}
-        ${card('sec_hider_divisions', facts.divisions.map((row) => hiderFactRowHtml(row, at)).join(''))}
-        ${card('sec_hider_lines', facts.lines.map((row) => hiderFactRowHtml(row, at)).join(''))}`,
+        ${card('sec_hider_places', rows(facts.places, hiderPlaceRowHtml))}
+        ${card('sec_hider_divisions', rows(facts.divisions, hiderFactRowHtml))}
+        ${card('sec_hider_lines', rows(facts.lines, hiderFactRowHtml))}`,
     );
 }
 
@@ -416,6 +501,8 @@ document.addEventListener('click', (e) => {
             if (!station) return;
             return hiderSetStation(hiderStation() === station ? null : station);
         }
+        case 'h-curse':
+            return hiderSetZoneCurse(kind, !hiderZoneCurses().includes(kind));
         case 'h-seekers':
             return hiderPick('set');
         case 'h-seekers-add':

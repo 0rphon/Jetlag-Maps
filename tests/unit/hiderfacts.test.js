@@ -184,20 +184,86 @@ test('the hiding zone is the plain radius of the rules around the station', () =
     const radius = 0.25 * Q.Q_MILE;
     const at = (metres) => geoDest(station.lat, station.lng, 70, metres);
 
-    const centre = H.hfZone(world, station, [station.lat, station.lng]);
+    const centre = H.hfZone(station, [station.lat, station.lng], radius);
     assert.deepEqual(centre, { d: 0, radius, inside: true });
-    assert.equal(H.hfZone(world, station, at(radius - 1)).inside, true);
-    const outside = H.hfZone(world, station, at(radius + 1));
+    assert.equal(H.hfZone(station, at(radius - 1), radius).inside, true);
+    const outside = H.hfZone(station, at(radius + 1), radius);
     assert.equal(outside.inside, false);
     assert.ok(Math.abs(outside.d - radius - 1) < 0.01);
     // … not the bigger one the seekers' side allows for
     assert.ok(E.qeZoneRadius(world, station) > radius + 20);
-    assert.equal(H.hfZone(world, station, at(radius + 20)).inside, false);
+    assert.equal(H.hfZone(station, at(radius + 20), radius).inside, false);
 
     // a large game has half a mile
-    const large = { ...world, zoneRadius: Q.qZoneRadius('L') };
-    assert.equal(H.hfZone(large, station, at(radius + 20)).inside, true);
-    assert.equal(H.hfZone(large, station, at(805)).inside, false);
+    const large = Q.qZoneRadius('L');
+    assert.equal(H.hfZone(station, at(radius + 20), large).inside, true);
+    assert.equal(H.hfZone(station, at(805), large).inside, false);
+});
+
+test('a curse makes the zone of the hider another size', () => {
+    const station = makeWorld().stations[0];
+    const radius = Q.qZoneRadius('M');
+    const at = (metres) => geoDest(station.lat, station.lng, 200, metres);
+    const zone = (curses, metres) =>
+        H.hfZone(station, at(metres), radius * Q.qZoneFactor(curses)).inside;
+
+    assert.equal(Q.qZoneFactor([]), 1);
+    assert.equal(Q.qZoneFactor(undefined), 1);
+    assert.equal(Q.qZoneFactor(['tiny']), 0.5);
+    assert.equal(Q.qZoneFactor(['prosperous']), 1.5);
+    assert.equal(Q.qZoneFactor(['prosperous', 'tiny']), 0.75);
+    // (what is not a curse of the zone changes nothing; none counts twice)
+    assert.equal(Q.qZoneFactor(['radar:3', 'tiny', 'tiny']), 0.5);
+    assert.deepEqual(Q.qZoneCurses(['prosperous', 'x', 'tiny']), ['tiny', 'prosperous']);
+
+    // Tiny Home: half as far – 201 m of the 402
+    assert.equal(zone([], 300), true);
+    assert.equal(zone(['tiny'], 300), false);
+    assert.equal(zone(['tiny'], 200), true);
+    // Prosperous Home: half as far again – 603 m
+    assert.equal(zone([], 500), false);
+    assert.equal(zone(['prosperous'], 500), true);
+    assert.equal(zone(['prosperous'], 610), false);
+
+    // For the seekers a station stays possible by the biggest zone there was:
+    // a smaller one was the full one before
+    assert.equal(Q.qZoneReachFactor([]), 1);
+    assert.equal(Q.qZoneReachFactor(['tiny']), 1);
+    assert.equal(Q.qZoneReachFactor(['prosperous']), 1.5);
+    assert.equal(Q.qZoneReachFactor(['tiny', 'prosperous']), 1.5);
+});
+
+test('the stations whose hiding zone a spot is in, nearest first', () => {
+    const radius = Q.qZoneRadius('M');
+    const origin = [52.5, 13.4];
+    const station = (id, bearing, metres) => {
+        const [lat, lng] = geoDest(origin[0], origin[1], bearing, metres);
+        return { id, name: id, lat, lng };
+    };
+    const stations = [
+        station('far', 0, 2000),
+        station('second', 90, 300),
+        station('edge', 180, radius - 1),
+        station('first', 270, 50),
+        station('out', 45, radius + 1),
+    ];
+    const here = H.hfZonesAt(stations, origin, radius);
+    assert.deepEqual(
+        here.map((hit) => hit.station.id),
+        ['first', 'second', 'edge'],
+    );
+    assert.ok(Math.abs(here[0].d - 50) < 0.5);
+    // every one of them is a zone the spot is in, by the rule for one station
+    for (const { station: s, d } of here) {
+        assert.deepEqual(H.hfZone(s, origin, radius), { d, radius, inside: true });
+    }
+    // half a mile in a large game: the ones further out as well
+    assert.deepEqual(
+        H.hfZonesAt(stations, origin, Q.qZoneRadius('L')).map((hit) => hit.station.id),
+        ['first', 'second', 'edge', 'out'],
+    );
+    assert.deepEqual(H.hfZonesAt(stations, [52.6, 13.6], radius), []);
+    assert.deepEqual(H.hfZonesAt([], origin, radius), []);
 });
 
 test('coordinates are read out of whatever is pasted', () => {

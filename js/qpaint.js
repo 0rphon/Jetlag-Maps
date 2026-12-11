@@ -454,7 +454,7 @@ function qpTop(ctx, view) {
     // The hiding zone of the station that is being looked at
     if (stationSelected) {
         const { lat, lng } = stationSelected;
-        const radius = qZoneRadius(gameSize);
+        const radius = stationZoneRadius(stationSelected);
         qpPaintRing(ctx, view, lat, lng, radius, '#ffffff', 'rgba(63, 185, 80, 0.18)');
         qpPaintRing(ctx, view, lat, lng, radius, '#238636');
     }

@@ -168,6 +168,13 @@ test('a question is chosen, sent and answered: the picker, the card on the map, 
     await expect(logRows(page)).toContainText('Radar: 3 mi (4.83 km)');
     await expect(logRows(page)).toContainText('No');
     await expect(logRows(page)).toContainText('ruled out 1');
+    // … with a quick copy beside each of them: the text as the hider got it,
+    // without opening the entry
+    await page.evaluate(() => navigator.clipboard.writeText(''));
+    await page.locator('#qLog .log-line .q-copy').click();
+    await expect(status(page)).toHaveText('Copied');
+    expect(await clipboard(page)).toBe('Are you within 3 mi (4.83 km) of me?\n52.50000, 13.40000');
+    await expect(page.locator('#qLog .log-detail')).toHaveCount(0);
     await synced(page);
     expect(records(await serverState(page), 'q')).toMatchObject([
         { k: 'radar:3', at: [52.5, 13.4], a: 'no' },
@@ -304,8 +311,14 @@ test('an answered question leaves the line it cut the map with, and nothing else
     await expect(popup(page)).toContainText(/ruled out \d/);
     await expect(popup(page)).toContainText('Asked from');
     await expect(popup(page).locator('.popup-coords')).toContainText('52.51000, 13.42000');
-    await popup(page).getByRole('button', { name: 'Copy' }).click();
+    await popup(page).getByRole('button', { name: 'Copy', exact: true }).click();
     expect(await clipboard(page)).toBe('52.51000, 13.42000');
+    // … and the whole question once more, as the hider got it
+    await popup(page)
+        .getByRole('button', { name: /Copy the question/ })
+        .click();
+    await expect(status(page)).toHaveText('Copied');
+    expect(await clipboard(page)).toBe('Are you within 3 mi (4.83 km) of me?\n52.51000, 13.42000');
     // (the popup points at the spot the question was asked from)
     expect(await page.evaluate(() => qPopup.getLatLng())).toEqual({ lat: 52.51, lng: 13.42 });
     await tab(page, 'questions');
@@ -389,7 +402,7 @@ test('matching: the nearest place of a kind – and the players say what counts 
     await expect(card.locator('.timer')).toBeVisible();
     // the hider is told which museum is meant – in the seekers' words
     expect(await clipboard(page)).toMatch(
-        /^Is your nearest museum the same as my nearest museum\?\nMy nearest: Museum Ost \(8\.\d+ km\)$/,
+        /^Is your nearest museum the same as my nearest museum\?\nMy nearest: Museum Ost \(8\.\d+ km\)\n52\.50000, 13\.40000$/,
     );
     await answer(page, 'yes');
     const east = ['Lichtenrade', 'Marzahn', 'Mitte', 'Ostbahnhof', 'Tempelhof'];
@@ -490,7 +503,7 @@ test('measuring and administrative divisions; what the map cannot work out is no
     await card.locator('[data-act="q-ask"]').click();
     await expect(card.locator('.timer')).toBeVisible();
     expect(await clipboard(page)).toBe(
-        'Is your 3rd administrative division the same as mine?\nI am in Nordost.',
+        'Is your 3rd administrative division the same as mine?\nI am in Nordost.\n52.50000, 13.40000',
     );
     await answer(page, 'yes');
     const northEast = ['Gesundbrunnen', 'Marzahn', 'Mitte', 'Nordbahnhof', 'Ostbahnhof'];
@@ -510,7 +523,7 @@ test('measuring and administrative divisions; what the map cannot work out is no
     await card.locator('[data-act="q-ask"]').click();
     await expect(card.locator('.timer')).toBeVisible();
     expect(await clipboard(page)).toMatch(
-        /^Compared to me, are you closer to or further from a hospital\?\nI am 8\.9 km from the nearest one \(Klinik (Nord|Süd)\)\.$/,
+        /^Compared to me, are you closer to or further from a hospital\?\nI am 8\.9 km from the nearest one \(Klinik (Nord|Süd)\)\.\n52\.50000, 13\.40000$/,
     );
     await answer(page, 'further');
     await expect(status(page)).toHaveText('2 stations ruled out · 3 left');
@@ -562,12 +575,16 @@ test('thermometer: the seekers start, travel, and ask on arrival', async ({ brow
     await expect(status(page)).toHaveText(
         'Thermometer started – your starting point is copied for the hider.',
     );
-    expect(await clipboard(page)).toBe('Thermometer, ½ mi (805 m): we start at 52.5, 13.4');
+    expect(await clipboard(page)).toBe('Thermometer, ½ mi (805 m): we start at 52.50000, 13.40000');
 
     // On the way: how far it still is. Nothing is asked yet, so other
     // questions can be – but not a second thermometer.
     await expect(card.locator('.hud-title')).toContainText('Thermometer: ½ mi (805 m)');
     await expect(card.locator('.hud-ref')).toHaveText('0 m of 805 m travelled');
+    // (the start can be copied again while they travel)
+    await page.evaluate(() => navigator.clipboard.writeText(''));
+    await card.getByRole('button', { name: 'Copy' }).click();
+    expect(await clipboard(page)).toBe('Thermometer, ½ mi (805 m): we start at 52.50000, 13.40000');
     await expect(card.locator('.hud-note.need')).toHaveText(
         '805 m to go, in a straight line from the start.',
     );
@@ -740,7 +757,9 @@ test('questions about the transit line, the name of the station and a distance o
     );
     await card.locator('[data-act="q-ask"]').click();
     await expect(card.locator('.timer')).toBeVisible();
-    expect(await clipboard(page)).toBe('Would my train stop at your station? I am riding line T1.');
+    expect(await clipboard(page)).toBe(
+        'Would my train stop at your station? I am riding line T1.\n52.50000, 13.40000',
+    );
     await answer(page, 'no');
     await expectCandidates(page, ['Gesundbrunnen', 'Lichtenrade', 'Nordbahnhof', 'Tempelhof']);
 

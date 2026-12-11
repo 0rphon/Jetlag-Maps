@@ -46,6 +46,12 @@ function stationsRebuild() {
 
 const stationName = (station) => station.name || t('route_stop_unnamed');
 
+// How far the hiding zone of a station reaches: the game's radius, changed by
+// the curses of the round – for a hider's own station, by the ones they played
+// (hider.js)
+const stationZoneRadius = (station) =>
+    hiderStation() === station ? hiderZoneRadius() : qZoneRadiusNow();
+
 // The station nearest to a point → { station, d } or null
 function stationNearest(lat, lng) {
     const hit = stationIndex.nearest(lat, lng);
@@ -119,7 +125,7 @@ function stationPopupHtml(stop, item) {
         ${zone}
         ${game}
         ${hiderStationButtonHtml(station)}
-        <div class="popup-note">${esc(tf('popup_hiding_zone', fmtDist(qZoneRadius(gameSize))))}</div>
+        <div class="popup-note">${esc(tf('popup_hiding_zone', fmtDist(stationZoneRadius(station))))}</div>
         ${coordsHtml(station.lat, station.lng)}`;
 }
 
