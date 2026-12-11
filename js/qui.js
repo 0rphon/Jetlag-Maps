@@ -149,7 +149,7 @@ function qSentence(record) {
         case 'tentline':
             return tf('qs_tentacles_' + def.name, fmtMiles(def.miles));
         case 'line':
-            return tf('qs_matching_line', record.line ?? '…');
+            return tf('qs_matching_line', record.line ? busRouteLabel(record.line) : '…');
         case 'namelen':
             return tf('qs_matching_namelen', record.st ?? '…', record.len ?? '…');
         default:
@@ -163,7 +163,7 @@ function qAnswerLabel(answer, record = null, ref = null) {
         const site = ref?.ok ? ref.sites?.find((s) => 'p:' + s.id === answer) : null;
         return site?.name ?? record?.an ?? t('qa_place');
     }
-    if (answer.startsWith('l:')) return `${t('lbl_line')} ${answer.slice(2)}`;
+    if (answer.startsWith('l:')) return `${t('lbl_line')} ${busRouteLabel(answer.slice(2))}`;
     return t('qa_' + answer);
 }
 
@@ -198,7 +198,10 @@ function qRefHtml(record, def, ref, mine = false) {
             return tf('q_ref_tent', ref.sites.length, names.join(', '));
         }
         case 'tentline':
-            return tf('q_ref_tentline', esc(ref.lines.map((i) => ref.transit.refs[i]).join(', ')));
+            return tf(
+                'q_ref_tentline',
+                esc(ref.lines.map((i) => qeLineName(ref.transit, i)).join(', ')),
+            );
         case 'namelen':
             return tf('q_ref_namelen', name(record.st), record.len);
         default:
@@ -220,7 +223,7 @@ function qRefShort(def, ref) {
         case 'tent':
             return tf('q_short_tent', ref.sites.length);
         case 'tentline':
-            return ref.lines.map((i) => ref.transit.refs[i]).join(', ');
+            return ref.lines.map((i) => qeLineName(ref.transit, i)).join(', ');
         default:
             return '';
     }
@@ -368,7 +371,7 @@ function qShareText(record) {
     if (ref.ok && def.type === 'tent') {
         lines.push(ref.sites.map((site) => site.name).join(' · '));
     } else if (ref.ok && def.type === 'tentline') {
-        lines.push(ref.lines.map((i) => ref.transit.refs[i]).join(' · '));
+        lines.push(ref.lines.map((i) => qeLineName(ref.transit, i)).join(' · '));
     } else if (ref.ok && ['near', 'dist', 'border', 'admin'].includes(def.type)) {
         lines.push(plain(qRefHtml(record, def, ref, true)));
     }
@@ -536,10 +539,10 @@ function qInputsHtml(def) {
         const pos = qPosition();
         const here = pos ? stationNearest(pos.lat, pos.lng) : null;
         const near = here && here.d <= 500 ? here.station.lines : [];
-        const refs = (qTransit()?.refs ?? []).slice().sort((a, b) => {
+        const keys = (qTransit()?.refs ?? []).slice().sort((a, b) => {
             return (
                 near.includes(b) - near.includes(a) ||
-                a.localeCompare(b, undefined, { numeric: true })
+                busRouteLabel(a).localeCompare(busRouteLabel(b), undefined, { numeric: true })
             );
         });
         return `
@@ -547,10 +550,10 @@ function qInputsHtml(def) {
                 <span>${esc(t('q_in_line'))}</span>
                 <select id="qInLine" class="grow">
                     <option value="">${esc(t('q_in_line_choose'))}</option>
-                    ${refs
+                    ${keys
                         .map(
-                            (ref) =>
-                                `<option value="${esc(ref)}"${ref === qDraft.line ? ' selected' : ''}>${esc(ref)}</option>`,
+                            (key) =>
+                                `<option value="${esc(key)}"${key === qDraft.line ? ' selected' : ''}>${esc(busRouteLabel(key))}</option>`,
                         )
                         .join('')}
                 </select>

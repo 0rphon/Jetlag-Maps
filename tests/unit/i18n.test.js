@@ -10,6 +10,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { Q_LIST, Q_CATEGORY_KEYS, Q_PLACE_KEYS } = require('../../js/questions.js');
+const { TRANSIT_ROUTE_TYPES } = require('../../js/routecatalog.js');
 
 const root = path.join(__dirname, '..', '..');
 function loadTexts() {
@@ -69,6 +70,7 @@ function familyKeys() {
     for (const kind of ['subway', 'light_rail', 'tram', 'monorail', 'train', 'train_long']) {
         keys.push('rc_kind_' + kind);
     }
+    for (const kind of TRANSIT_ROUTE_TYPES) keys.push('line_kind_' + kind);
     for (const n of [1, 2, 3, 4]) keys.push('qn_adm' + n);
     return keys;
 }

@@ -10,6 +10,55 @@
 // hundreds of them; they stay available through the line number field.
 const CATALOG_ROUTE_TYPES = ['subway', 'light_rail', 'tram', 'monorail', 'train'];
 
+// Every route kind a line of the map can be (busroutes.js draws these)
+const TRANSIT_ROUTE_TYPES = [...CATALOG_ROUTE_TYPES, 'bus', 'trolleybus', 'ferry'];
+
+// ── A line of the map: its kind and its number ────────────────────────────────
+// Stored as '<route type>:<ref>' – 'tram:PH' – because a number alone does not
+// tell one line from another: in San Francisco "PH" is both the Powell/Hyde
+// cable car (route=tram) and a shuttle bus in the Presidio (route=bus).
+// Maps saved before the kind was stored hold the bare number ('PH'); such a
+// line is every rail route with that number – the pick list only ever offered
+// rail lines – or, if there is none, every route with it (a typed bus number).
+const lineKey = (type, ref) => `${type}:${ref}`;
+
+// → { type, ref }; type null for a bare number
+function lineKeyParse(key) {
+    const at = key.indexOf(':');
+    const type = at > 0 ? key.slice(0, at) : '';
+    return TRANSIT_ROUTE_TYPES.includes(type)
+        ? { type, ref: key.slice(at + 1) }
+        : { type: null, ref: key };
+}
+
+// Does `wanted` name the line `key`? A bare number (from a map or an answer
+// of the time before kinds) names every line with that number.
+function lineIs(key, wanted) {
+    if (key === wanted) return true;
+    const asked = lineKeyParse(wanted);
+    return !asked.type && lineKeyParse(key).ref === asked.ref;
+}
+
+// The route relations of an Overpass answer that make up the line `key`
+function lineRelations(key, relations) {
+    const { type } = lineKeyParse(key);
+    if (type) return relations.filter((rel) => rel.tags?.route === type);
+    const rail = relations.filter((rel) => CATALOG_ROUTE_TYPES.includes(rel.tags?.route));
+    return rail.length ? rail : relations;
+}
+
+// The kinds of line among some route relations → [{ type, name }], rail first,
+// with the name of the first relation of each kind
+function lineKinds(relations) {
+    const kinds = new Map();
+    for (const rel of relations) {
+        const type = rel.tags?.route;
+        if (!TRANSIT_ROUTE_TYPES.includes(type) || kinds.has(type)) continue;
+        kinds.set(type, { type, name: rel.tags?.name ?? '' });
+    }
+    return TRANSIT_ROUTE_TYPES.filter((type) => kinds.has(type)).map((type) => kinds.get(type));
+}
+
 // route=train relations whose service=* is one of these are long-distance
 const CATALOG_LONG_DISTANCE = new Set([
     'long_distance',
@@ -42,7 +91,7 @@ rel${filter}(${south},${west},${north},${east});
 out tags;`;
 }
 
-// Overpass answer → [{ kind, lines: [{ ref, name, variants }] }]
+// Overpass answer → [{ kind, lines: [{ key, ref, name, variants }] }]
 // One entry per line number and route type (the directions and branches of a
 // line are separate relations), sorted naturally: U2 before U10.
 function parseRouteCatalog(data) {
@@ -69,7 +118,12 @@ function parseRouteCatalog(data) {
     const byKind = new Map(CATALOG_KINDS.map((kind) => [kind, []]));
     for (const line of lines.values()) {
         const kind = line.route === 'train' && line.longDistance ? 'train_long' : line.route;
-        byKind.get(kind).push({ ref: line.ref, name: line.name, variants: line.variants });
+        byKind.get(kind).push({
+            key: lineKey(line.route, line.ref),
+            ref: line.ref,
+            name: line.name,
+            variants: line.variants,
+        });
     }
 
     const collator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
@@ -86,5 +140,15 @@ function catalogLineName(tags) {
 }
 
 if (typeof module !== 'undefined') {
-    module.exports = { routeCatalogQuery, parseRouteCatalog };
+    module.exports = {
+        CATALOG_ROUTE_TYPES,
+        TRANSIT_ROUTE_TYPES,
+        routeCatalogQuery,
+        parseRouteCatalog,
+        lineKey,
+        lineKeyParse,
+        lineIs,
+        lineRelations,
+        lineKinds,
+    };
 }

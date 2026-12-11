@@ -593,6 +593,44 @@ test('the answers a question can get: yes and no, or the places within reach and
     );
 });
 
+test('lines of two kinds with one number are two lines; answers from before the kinds still count', () => {
+    const world = makeWorld(43);
+    const at = [52.52, 13.4];
+    const answer = (k, extra, station) =>
+        E.qeAnswerAt(record(k, { at, ...extra }), world, 0, 0, station);
+    // the cable car "PH" stops here; the shuttle bus "PH" does not
+    const station = { name: 'Hyde Street', lines: ['tram:PH'] };
+    assert.equal(answer('matching:line', { line: 'tram:PH' }, station), 'yes');
+    assert.equal(answer('matching:line', { line: 'bus:PH' }, station), 'no');
+    // asked on a map that held the bare number: it was this line
+    assert.equal(answer('matching:line', { line: 'PH' }, station), 'yes');
+    const can = (line, a) =>
+        E.qeStationCan(record('matching:line', { at, line }), world, station, a);
+    assert.ok(can('bus:PH', 'no') && !can('bus:PH', 'yes'));
+    assert.ok(can('PH', 'yes') && !can('PH', 'no'));
+
+    // Tentacles to the nearest line: the answer names the line by its key,
+    // the players see its name
+    world.transit = {
+        ...world.transit,
+        refs: ['tram:U1', 'bus:U1'],
+        names: ['U1 (Tram)', 'U1 (Bus)'],
+    };
+    const metro = record('tentacles:metro', { at });
+    assert.equal(E.qeAnswerAt(metro, world, 52.47, 13.4), 'l:tram:U1');
+    assert.equal(E.qeAnswerAt(metro, world, 52.58, 13.4), 'l:bus:U1');
+    assert.deepEqual(E.qeAnswers(metro, world), [
+        { a: 'l:tram:U1', name: 'U1 (Tram)' },
+        { a: 'l:bus:U1', name: 'U1 (Bus)' },
+        { a: 'none' },
+    ]);
+    // a station by the tram line (52.45) – and an answer "U1" from before the kinds
+    const byTram = { name: 'Ufer', lat: 52.45, lng: 13.4, lines: [] };
+    assert.ok(E.qeStationCan(metro, world, byTram, 'l:tram:U1'));
+    assert.ok(!E.qeStationCan(metro, world, byTram, 'l:bus:U1'));
+    assert.ok(E.qeStationCan(metro, world, byTram, 'l:U1'));
+});
+
 test('the drawn region is where the answer holds', () => {
     const world = makeWorld(51);
     const rand = world.rand;

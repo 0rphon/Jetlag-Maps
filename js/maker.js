@@ -227,6 +227,8 @@ async function makerSave() {
     _makerSaving = true;
     makerRender();
     try {
+        // Lines of an older map are stored with their kind from now on
+        busRouteUpgradeKeys();
         await flushState();
         const state = makerState();
         const saved = await makerStore(name, state);

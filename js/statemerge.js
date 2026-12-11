@@ -7,7 +7,9 @@
 //   { v: 1, city: 'Berlin', size: 'M',
 //     ── the map: what the map maker saves and what the hiders may see ──
 //     gz:    ['o:R62422', …]        play area entries              (gamezone.js)
-//     route: ['U2', 'M10', …]       transit line refs              (busroutes.js)
+//     route: ['subway:U2', 'tram:M10', …]  transit lines: kind and number
+//                                   (routecatalog.js lineKey; a bare 'U2' in
+//                                   older maps)
 //     adm:   ['1=4', '4=9']         OSM admin_level of the game's
 //                                   1st … 4th division             (questions.js)
 //     off:   ['37.79306,-122.47534']  stations taken off the map   (stations.js)

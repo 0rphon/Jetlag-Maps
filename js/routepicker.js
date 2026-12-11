@@ -2,8 +2,8 @@
 
 // ── Pick list: all rail lines of the current city ─────────────────────────────
 // Shown in the "Transit Lines" section. Every line has a checkbox; ticking it
-// draws the line exactly as if its number had been typed into the input above
-// (busroutes.js), so it is saved and shared like any other line.
+// draws the line of that kind and number ('tram:PH', see lineKey) – a bus
+// with the same number is not part of it.
 
 // Groups that start folded: seldom part of a game, and long
 const PICKER_FOLDED = new Set(['train_long']);
@@ -81,7 +81,7 @@ function routeCatalogGroupHtml(group) {
         .map(
             (line) => `
             <label class="rc-line${width(line.ref)}" title="${esc(line.name)}">
-                <input type="checkbox" data-ref="${esc(line.ref)}" />
+                <input type="checkbox" data-key="${esc(line.key)}" data-ref="${esc(line.ref)}" />
                 <span>${esc(line.ref)}</span>
             </label>`,
         )
@@ -105,14 +105,13 @@ function routeCatalogGroupHtml(group) {
 // Make the checkboxes show which lines are on the map. busroutes.js calls
 // this whenever a line is added, removed or changes its loading state.
 function routeCatalogSync() {
-    const byRef = new Map(Object.values(busRouteItems).map((item) => [item.ref, item]));
     routePickerBox()
         .querySelectorAll('.rc-group')
         .forEach((group) => {
             let on = 0;
-            const inputs = group.querySelectorAll('input[data-ref]');
+            const inputs = group.querySelectorAll('input[data-key]');
             inputs.forEach((input) => {
-                const item = byRef.get(input.dataset.ref);
+                const item = busRouteFind(input.dataset.key);
                 const label = input.parentElement;
                 input.checked = !!item;
                 label.classList.toggle('rc-on', !!item);
@@ -136,47 +135,52 @@ function routeCatalogSync() {
 // when all the others are through (busRouteAutoRetry); if that does not help
 // either it stays in the list of drawn lines with a retry button – it is
 // known to exist.
-async function routeCatalogAdd(refs) {
-    const fresh = refs.filter((ref) => !busRouteRefs.has(ref));
+async function routeCatalogAdd(keys) {
+    const fresh = keys.filter((key) => !busRouteFind(key));
     if (!fresh.length) return;
 
+    const ref = (key) => lineKeyParse(key).ref;
     setStatus(
         fresh.length === 1
-            ? tf('status_loading_route', fresh[0])
+            ? tf('status_loading_route', ref(fresh[0]))
             : tf('rc_status_loading', fresh.length),
         'loading',
     );
-    const jobs = fresh.map((ref) => busRouteAdd(ref, { keepFailed: true, quiet: true }));
+    const jobs = fresh.map((key) => busRouteAdd(key, { keepFailed: true, quiet: true }));
     // The lines are part of the map from now on, also while they still load
     updatePermalink();
 
     await Promise.all(jobs);
     // Reports what is still failed after the retries
     if (await busRouteAutoRetry()) return;
-    const loaded = fresh.filter((ref) => busRouteRefs.has(ref)).length;
+    const loaded = fresh.filter((key) => busRouteKeys.has(key)).length;
     if (!loaded) return; // unticked again while loading
     if (fresh.length === 1) {
-        const item = Object.values(busRouteItems).find((i) => i.ref === fresh[0]);
-        setStatus(tf('status_route_loaded', fresh[0], item?.variants ?? 1), 'ok');
+        const item = busRouteFind(fresh[0]);
+        setStatus(tf('status_route_loaded', ref(fresh[0]), item?.variants ?? 1), 'ok');
     } else {
         setStatus(tf('rc_status_loaded', loaded), 'ok');
     }
 }
 
-function routeCatalogRemove(refs) {
-    refs.forEach(busRouteRemoveBySpec);
+// (also takes away a line of an older map that holds the bare number)
+function routeCatalogRemove(keys) {
+    for (const key of keys) {
+        const item = busRouteFind(key);
+        if (item) removeBusRoute(item.id);
+    }
 }
 
 function routeCatalogOnChange(e) {
     const input = e.target;
-    if (input.dataset.ref !== undefined) {
-        if (input.checked) routeCatalogAdd([input.dataset.ref]);
-        else routeCatalogRemove([input.dataset.ref]);
+    if (input.dataset.key !== undefined) {
+        if (input.checked) routeCatalogAdd([input.dataset.key]);
+        else routeCatalogRemove([input.dataset.key]);
     } else if (input.dataset.all !== undefined) {
         const group = routeCatalog.groups.find((g) => g.kind === input.dataset.all);
-        const refs = (group?.lines ?? []).map((line) => line.ref);
-        if (input.checked) routeCatalogAdd(refs);
-        else routeCatalogRemove(refs);
+        const keys = (group?.lines ?? []).map((line) => line.key);
+        if (input.checked) routeCatalogAdd(keys);
+        else routeCatalogRemove(keys);
     }
 }
 

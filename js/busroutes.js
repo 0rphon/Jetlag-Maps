@@ -4,9 +4,13 @@
 let BUS_ROUTE_COLORS = COLOR_THEMES[colorMode].busRoute;
 
 // ── State ─────────────────────────────────────────────────────────────────────
-// id → { id, ref, name, type, icon, color, chains, geom, bounds, stops,
-//        variants, variantNames, state, problem, error, retries }
-// type:    the OSM route type ('subway', 'tram', 'bus', …)
+// id → { id, key, ref, name, type, types, icon, color, chains, geom, bounds,
+//        stops, variants, variantNames, state, problem, error, retries }
+// key:     what the map stores: '<route type>:<ref>', or the bare ref of a map
+//          saved before the kind was stored (lineKeyParse in routecatalog.js)
+// ref:     the line number, as the players see it
+// type:    the OSM route type ('subway', 'tram', 'bus', …); types: all of them
+//          (more than one only for a bare ref that several rail kinds share)
 // state: 'loading' | 'ok' | 'failed'. A failed entry stays in the list (and in
 // the saved map state) so a flaky Overpass server never silently drops a line
 // from a map – it is retried automatically (busRouteAutoRetry) and by hand (↻).
@@ -19,7 +23,7 @@ let BUS_ROUTE_COLORS = COLOR_THEMES[colorMode].busRoute;
 //          outside the play area and where the station was taken off the map
 //          (removed: that station then)
 let busRouteItems = {};
-let busRouteRefs = new Set();
+let busRouteKeys = new Set();
 let busRouteCounter = 0;
 
 // Parts of a line (and stations) outside the play area are drawn in this grey
@@ -54,12 +58,16 @@ const TRANSIT_ROUTE_ICONS = {
     monorail: '🚝',
     ferry: '⛴️',
 };
-const TRANSIT_ROUTE_REGEX = `^(${Object.keys(TRANSIT_ROUTE_ICONS).join('|')})$`;
+const TRANSIT_ROUTE_REGEX = `^(${TRANSIT_ROUTE_TYPES.join('|')})$`;
 
 // ── Overpass query: the route relations plus their stops ──────────────────────
 // `out geom` on the relations carries the line geometry; the second statement
 // adds the stop/platform members with their tags (for the station names).
-function busRouteQuery(ref) {
+// Every kind of line with the number is asked for – 'tram:PH' and 'PH' are the
+// same query, answered once by the server's cache – and the routes that make
+// up the line are picked from the answer (lineRelations).
+function busRouteQuery(key) {
+    const { ref } = lineKeyParse(key);
     const safeRef = ref.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
     const bb = currentCity?.bbox;
     // Search within city bbox so "305" in Oldenburg doesn't match a city elsewhere.
@@ -345,7 +353,7 @@ map.getContainer().addEventListener(
 // The lines that stop at this station: the same spot, or the same name nearby
 function busRouteLinesAt(stop) {
     if (stop.station) {
-        return busRoutesDrawn().filter((item) => stop.station.lines.includes(item.ref));
+        return busRoutesDrawn().filter((item) => stop.station.lines.includes(item.key));
     }
     const name = stop.name.toLowerCase();
     return busRoutesDrawn().filter((item) =>
@@ -433,7 +441,7 @@ function busRouteRenderEntry(item) {
     el.innerHTML = `
         <div class="dot" style="background:${item.color};flex-shrink:0"></div>
         <div class="item-text">
-            <div>${t('lbl_line')} ${esc(item.ref)}</div>
+            <div>${t('lbl_line')} ${esc(busRouteLabel(item.key))}</div>
             <div class="item-sub">${sub}</div>
         </div>
         ${
@@ -476,10 +484,18 @@ async function busRouteFetchNow(item, keepFailed, quiet) {
 
     let problem;
     try {
-        const data = await overpassFetch(busRouteQuery(item.ref));
+        const answer = await overpassFetch(busRouteQuery(item.key));
         if (busRouteItems[item.id] !== item) return 'removed'; // removed while loading
 
-        const relations = (data.elements ?? []).filter((el) => el.type === 'relation');
+        // Only the routes of this line – not a bus that happens to share its number
+        const all = (answer.elements ?? []).filter((el) => el.type === 'relation');
+        const relations = lineRelations(item.key, all);
+        const data = {
+            elements: [
+                ...relations,
+                ...(answer.elements ?? []).filter((el) => el.type !== 'relation'),
+            ],
+        };
         if (!relations.length) {
             problem = 'notfound';
         } else {
@@ -497,6 +513,7 @@ async function busRouteFetchNow(item, keepFailed, quiet) {
                     inside: true,
                 }));
                 item.type = relations[0].tags?.route ?? 'bus';
+                item.types = lineKinds(relations).map((kind) => kind.type);
                 item.icon = TRANSIT_ROUTE_ICONS[item.type] ?? '🚌';
                 item.name = relations[0].tags?.name ?? item.ref;
                 item.variants = relations.length;
@@ -530,7 +547,7 @@ async function busRouteFetchNow(item, keepFailed, quiet) {
 // Make sure a failure is seen: open the section, say which line
 function busRouteReportFailure(item) {
     revealSection(document.getElementById('br-' + item.id));
-    setStatus(tf('status_route_failed', item.ref), 'error');
+    setStatus(tf('status_route_failed', busRouteLabel(item.key)), 'error');
 }
 
 // ── Try failed lines again, once everything else has finished loading ─────────
@@ -596,19 +613,22 @@ async function busRouteRetryLoop() {
     return failed.length;
 }
 
-// ── Add a line by its ref ─────────────────────────────────────────────────────
+// ── Add a line by its key ─────────────────────────────────────────────────────
 // The list entry (and with it the colour) is reserved synchronously, so
 // several lines restored in parallel keep their order and colours.
-function busRouteAdd(ref, { keepFailed = false, quiet = false } = {}) {
-    if (busRouteRefs.has(ref)) return Promise.resolve('duplicate');
+function busRouteAdd(key, { keepFailed = false, quiet = false } = {}) {
+    if (busRouteKeys.has(key)) return Promise.resolve('duplicate');
 
+    const { type, ref } = lineKeyParse(key);
     const id = ++busRouteCounter;
     const item = {
         id,
+        key,
         ref,
         name: ref,
-        type: 'bus',
-        icon: '🚌',
+        type: type ?? 'bus',
+        types: type ? [type] : [],
+        icon: TRANSIT_ROUTE_ICONS[type] ?? '🚌',
         color: BUS_ROUTE_COLORS[(id - 1) % BUS_ROUTE_COLORS.length],
         chains: [],
         geom: { inside: [], outside: [] },
@@ -626,24 +646,102 @@ function busRouteAdd(ref, { keepFailed = false, quiet = false } = {}) {
         retries: 0,
     };
     busRouteItems[id] = item;
-    busRouteRefs.add(ref);
-    return busRouteFetch(item, keepFailed, { quiet });
+    busRouteKeys.add(key);
+    const job = busRouteFetch(item, keepFailed, { quiet });
+    busRouteRenderTwins(item);
+    return job;
+}
+
+// Lines with the number of `item` say their kind while there is more than one:
+// their entries are written anew when one comes or goes
+function busRouteRenderTwins(item) {
+    for (const other of Object.values(busRouteItems)) {
+        if (other !== item && other.ref === item.ref) busRouteRenderEntry(other);
+    }
+}
+
+// The line on the map that `key` names: the same key, or a line of an older
+// map that holds the bare number and turned out to be of that kind
+function busRouteFind(key) {
+    const items = Object.values(busRouteItems);
+    const same = items.find((item) => item.key === key);
+    if (same) return same;
+    const { type, ref } = lineKeyParse(key);
+    if (!type) return items.find((item) => item.ref === ref);
+    return items.find(
+        (item) =>
+            !lineKeyParse(item.key).type &&
+            item.ref === ref &&
+            (item.state !== 'ok' || item.types.includes(type)),
+    );
+}
+
+// What the players call a line: its number – and its kind where another line
+// of the map has the same number ("PH (Tram)", "PH (Bus)")
+function busRouteLabel(key) {
+    const { ref } = lineKeyParse(key);
+    const item = Object.values(busRouteItems).find((i) => i.key === key);
+    if (!item) return ref;
+    const twin = Object.values(busRouteItems).some((i) => i !== item && i.ref === ref);
+    return twin ? `${ref} (${t('line_kind_' + item.type)})` : ref;
+}
+
+// Before a map is saved: a line of an older map (bare number) that turned out
+// to be of one kind is stored with its kind from now on
+function busRouteUpgradeKeys() {
+    let changed = false;
+    for (const item of Object.values(busRouteItems)) {
+        if (lineKeyParse(item.key).type || item.state !== 'ok' || item.types.length !== 1) {
+            continue;
+        }
+        const key = lineKey(item.types[0], item.ref);
+        if (busRouteKeys.has(key)) continue;
+        busRouteKeys.delete(item.key);
+        busRouteKeys.add(key);
+        item.key = key;
+        changed = true;
+    }
+    // the stations name their lines by key
+    if (changed) stationsRebuild();
 }
 
 // ── "Draw" button: load the line typed into the sidebar ───────────────────────
+// A number can belong to more than one kind of line (a tram and a bus "PH"):
+// what is there is looked up first, and the player picks if there is a choice.
 async function addBusRoute() {
     const input = document.getElementById('busRouteInput');
     const ref = input.value.trim();
     if (!ref) return;
 
-    if (busRouteRefs.has(ref)) {
+    setStatus(tf('status_loading_route', ref), 'loading');
+    let kinds;
+    try {
+        // the same query as for loading the line: the cache answers that next
+        const answer = await overpassFetch(busRouteQuery(ref));
+        kinds = lineKinds((answer.elements ?? []).filter((el) => el.type === 'relation'));
+    } catch (e) {
+        setStatus(t('status_err_popup'), 'error');
+        showErrorPopup(tf('err_busroute', ref, e.message));
+        return;
+    }
+    if (!kinds.length) {
+        setStatus(tf('status_route_not_found', ref), 'error');
+        return;
+    }
+    const fresh = kinds.filter((kind) => !busRouteFind(lineKey(kind.type, ref)));
+    if (!fresh.length) {
         setStatus(tf('status_route_duplicate', ref), 'error');
         return;
     }
+    const type = fresh.length === 1 ? fresh[0].type : await busRouteChooseKind(ref, fresh);
+    if (!type) {
+        setStatus('');
+        return;
+    }
 
-    setStatus(tf('status_loading_route', ref), 'loading');
+    const key = lineKey(type, ref);
     const id = busRouteCounter + 1;
-    const result = await busRouteAdd(ref);
+    const result = await busRouteAdd(key);
     const item = busRouteItems[id];
 
     if (result === 'ok') {
@@ -664,15 +762,45 @@ async function addBusRoute() {
 // Error text of the most recently discarded line (for the popup above)
 let busRouteLastError = null;
 
+// "PH" is more than one line here: which one? → its route type, or null
+async function busRouteChooseKind(ref, kinds) {
+    let chosen = null;
+    await showDialog({
+        title: tf('route_kind_title', ref),
+        bodyHtml: `<p>${esc(t('route_kind_body'))}</p>`,
+        fields: [
+            {
+                id: 'kind',
+                type: 'select',
+                label: t('lbl_line'),
+                options: kinds.map((kind) => ({
+                    value: kind.type,
+                    label: kind.name
+                        ? `${t('line_kind_' + kind.type)} – ${kind.name}`
+                        : t('line_kind_' + kind.type),
+                })),
+                value: kinds[0].type,
+            },
+        ],
+        okLabel: t('btn_add'),
+        onOk: ({ kind }) => {
+            chosen = kind;
+            return true;
+        },
+    });
+    return chosen;
+}
+
 // ── Remove a line without touching the saved state (failed user input) ────────
 function busRouteDiscard(id) {
     const item = busRouteItems[id];
     if (!item) return;
     busRouteLastError = item.error;
-    busRouteRefs.delete(item.ref);
+    busRouteKeys.delete(item.key);
     delete busRouteItems[id];
     busRouteGone();
     document.getElementById('br-' + id)?.remove();
+    busRouteRenderTwins(item);
     // Hand the colour back if nothing was added after this line
     if (id === busRouteCounter) busRouteCounter--;
     routeCatalogSync();
@@ -682,10 +810,11 @@ function busRouteDiscard(id) {
 function removeBusRoute(id) {
     if (!busRouteItems[id]) return;
     const item = busRouteItems[id];
-    busRouteRefs.delete(item.ref);
+    busRouteKeys.delete(item.key);
     delete busRouteItems[id];
     busRouteGone();
     document.getElementById('br-' + id)?.remove();
+    busRouteRenderTwins(item);
     routeCatalogSync();
     updatePermalink();
 }
@@ -723,20 +852,20 @@ function recolorBusRoutes() {
 }
 
 // ── Saved-state interface (see state.js) ──────────────────────────────────────
-// A line is stored as its ref; everything else is re-derived from Overpass.
+// A line is stored as its key; everything else is re-derived from Overpass.
 function busRouteSerialise() {
     return Object.values(busRouteItems)
         .sort((a, b) => a.id - b.id)
-        .map((item) => item.ref);
+        .map((item) => item.key);
 }
 
 // Failures are not reported here: state.js starts busRouteAutoRetry() once
 // the whole map has been restored, and that reports what stays failed.
-function busRouteAddFromSpec(ref) {
-    return busRouteAdd(ref, { keepFailed: true, quiet: true });
+function busRouteAddFromSpec(key) {
+    return busRouteAdd(key, { keepFailed: true, quiet: true });
 }
 
-function busRouteRemoveBySpec(ref) {
-    const item = Object.values(busRouteItems).find((i) => i.ref === ref);
+function busRouteRemoveBySpec(key) {
+    const item = Object.values(busRouteItems).find((i) => i.key === key);
     if (item) removeBusRoute(item.id);
 }

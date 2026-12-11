@@ -4,7 +4,15 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { routeCatalogQuery, parseRouteCatalog } = require('../../js/routecatalog.js');
+const {
+    routeCatalogQuery,
+    parseRouteCatalog,
+    lineKey,
+    lineKeyParse,
+    lineIs,
+    lineRelations,
+    lineKinds,
+} = require('../../js/routecatalog.js');
 
 // Real Overpass answer to the catalog query for Berlin (225 route relations,
 // tags reduced to the ones the parser reads), © OpenStreetMap contributors, ODbL.
@@ -66,7 +74,12 @@ test('Berlin: every line once, grouped by kind and sorted naturally', () => {
 
     // The two directions of a line are one entry, described by its two ends
     const u2 = subway.lines.find((line) => line.ref === 'U2');
-    assert.deepEqual(u2, { ref: 'U2', name: 'S+U Pankow – U Ruhleben', variants: 2 });
+    assert.deepEqual(u2, {
+        key: 'subway:U2',
+        ref: 'U2',
+        name: 'S+U Pankow – U Ruhleben',
+        variants: 2,
+    });
 
     const total = groups.reduce((n, g) => n + g.lines.length, 0);
     assert.equal(total, 101);
@@ -84,7 +97,9 @@ test('relations that cannot be listed are skipped', () => {
             { type: 'relation', id: 6 }, // no tags at all
         ],
     });
-    assert.deepEqual(groups, [{ kind: 'subway', lines: [{ ref: 'U1', name: '', variants: 1 }] }]);
+    assert.deepEqual(groups, [
+        { kind: 'subway', lines: [{ key: 'subway:U1', ref: 'U1', name: '', variants: 1 }] },
+    ]);
     assert.deepEqual(parseRouteCatalog({ elements: [] }), []);
     assert.deepEqual(parseRouteCatalog(null), []);
 });
@@ -123,8 +138,71 @@ test('the same number on two kinds of rail is listed under both', () => {
             rel({ route: 'subway', ref: '1', name: 'Metro 1' }),
         ],
     });
+    // … each as a line of its own: the kind is part of what the map stores
     assert.deepEqual(groups, [
-        { kind: 'subway', lines: [{ ref: '1', name: 'Metro 1', variants: 1 }] },
-        { kind: 'tram', lines: [{ ref: '1', name: 'A – B', variants: 1 }] },
+        { kind: 'subway', lines: [{ key: 'subway:1', ref: '1', name: 'Metro 1', variants: 1 }] },
+        { kind: 'tram', lines: [{ key: 'tram:1', ref: '1', name: 'A – B', variants: 1 }] },
     ]);
+    // a long-distance train is a train like any other
+    const long = parseRouteCatalog({
+        elements: [rel({ route: 'train', ref: 'ICE 1', service: 'high_speed' })],
+    });
+    assert.equal(long[0].kind, 'train_long');
+    assert.equal(long[0].lines[0].key, 'train:ICE 1');
+});
+
+// ── The kind and number of a line ─────────────────────────────────────────────
+test('a line is stored as kind and number; older maps hold the bare number', () => {
+    assert.equal(lineKey('tram', 'PH'), 'tram:PH');
+    assert.deepEqual(lineKeyParse('tram:PH'), { type: 'tram', ref: 'PH' });
+    assert.deepEqual(lineKeyParse('light_rail:S 1'), { type: 'light_rail', ref: 'S 1' });
+    assert.deepEqual(lineKeyParse('bus:N:1'), { type: 'bus', ref: 'N:1' });
+    // a bare number – also one with a colon that does not start with a kind
+    assert.deepEqual(lineKeyParse('PH'), { type: null, ref: 'PH' });
+    assert.deepEqual(lineKeyParse('X:1'), { type: null, ref: 'X:1' });
+    assert.deepEqual(lineKeyParse(':1'), { type: null, ref: ':1' });
+    for (const key of ['tram:PH', 'PH', 'bus:N:1']) {
+        const { type, ref } = lineKeyParse(key);
+        assert.equal(type ? lineKey(type, ref) : ref, key);
+    }
+});
+
+test('a bare number names every line with that number, a key only its own line', () => {
+    assert.ok(lineIs('tram:PH', 'tram:PH'));
+    assert.ok(!lineIs('tram:PH', 'bus:PH'));
+    assert.ok(lineIs('tram:PH', 'PH'), 'an answer from before the kinds');
+    assert.ok(lineIs('bus:PH', 'PH'));
+    assert.ok(lineIs('PH', 'PH'));
+    assert.ok(!lineIs('PH', 'tram:PH'), 'a key does not name a line of an older map');
+    assert.ok(!lineIs('tram:PH', 'P'));
+    assert.ok(!lineIs('tram:1', '10'));
+});
+
+test('the routes of a line: its own kind; for a bare number rail first, else any', () => {
+    const cable = rel({ route: 'tram', ref: 'PH', name: 'Powell/Hyde Cable Car' }, 1);
+    const cableBack = rel({ route: 'tram', ref: 'PH', name: 'Powell/Hyde inbound' }, 2);
+    const shuttle = rel({ route: 'bus', ref: 'PH', name: 'Presidio Hills Shuttle' }, 3);
+    const both = [shuttle, cable, cableBack];
+    assert.deepEqual(lineRelations('tram:PH', both), [cable, cableBack]);
+    assert.deepEqual(lineRelations('bus:PH', both), [shuttle]);
+    assert.deepEqual(lineRelations('ferry:PH', both), []);
+    // A map from before the kinds: its lines came from the list of rail lines
+    assert.deepEqual(lineRelations('PH', both), [cable, cableBack]);
+    // … or were typed – a bus number with no rail line of that number
+    assert.deepEqual(lineRelations('PH', [shuttle]), [shuttle]);
+    // two kinds of rail with one number: both, as they always were
+    const metro = rel({ route: 'subway', ref: 'PH' }, 4);
+    assert.deepEqual(lineRelations('PH', [...both, metro]), [cable, cableBack, metro]);
+});
+
+test('the kinds of line a number has here, rail first, named by their first route', () => {
+    const cable = rel({ route: 'tram', ref: 'PH', name: 'Powell/Hyde Cable Car' }, 1);
+    const shuttle = rel({ route: 'bus', ref: 'PH', name: 'Presidio Hills Shuttle' }, 3);
+    assert.deepEqual(lineKinds([shuttle, cable, cable]), [
+        { type: 'tram', name: 'Powell/Hyde Cable Car' },
+        { type: 'bus', name: 'Presidio Hills Shuttle' },
+    ]);
+    assert.deepEqual(lineKinds([rel({ route: 'hiking', ref: 'PH' })]), []);
+    assert.deepEqual(lineKinds([rel({ route: 'ferry', ref: 'F' })]), [{ type: 'ferry', name: '' }]);
+    assert.deepEqual(lineKinds([]), []);
 });

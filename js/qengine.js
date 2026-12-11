@@ -26,14 +26,25 @@
 //                (rings: outlines for drawing; index: geoAreaIndex; border:
 //                geoLineIndex of the outline; lines / index: all borders of
 //                the level that lie on the map)
-//   transit      { refs: [ref, …], lines: [[…], …], owner: [refIndex, …], index }
-//                the lines on the map, for the "nearest line" tentacle
+//   transit      { refs: [key, …], names: [name, …], lines: [[…], …],
+//                owner: [refIndex, …], index }
+//                the lines on the map, for the "nearest line" tentacle; refs
+//                are the lines' keys ('tram:PH', or a bare 'PH' – lineIs in
+//                routecatalog.js), names what the players call them
 
 /* global geoDist, geoBisectorDist, geoDest, geoBearing, geoCircle, geoCell, geoCellInCircle */
-/* global qDef, qMetres, Q_CATEGORIES, Q_SILENT_ANSWERS */
+/* global qDef, qMetres, Q_CATEGORIES, Q_SILENT_ANSWERS, lineIs */
 if (typeof module !== 'undefined') {
-    Object.assign(globalThis, require('./geo.js'), require('./questions.js'));
+    Object.assign(
+        globalThis,
+        require('./geo.js'),
+        require('./questions.js'),
+        require('./routecatalog.js'),
+    );
 }
+
+// What the players call line i of the map
+const qeLineName = (transit, i) => transit.names?.[i] ?? transit.refs[i];
 
 // A station's map icon is not exactly where OpenStreetMap has its platforms,
 // and a phone's position is a few metres off: hiding zones are taken this
@@ -214,7 +225,7 @@ function qeAnswerAt(record, world, lat, lng, station = null, ref = qeSeekerRef(r
         }
         case 'line':
             if (!station) return null;
-            return station.lines.includes(record.line) ? 'yes' : 'no';
+            return station.lines.some((key) => lineIs(key, record.line)) ? 'yes' : 'no';
         case 'namelen':
             if (!station) return null;
             return qeNameLength(station.name) === record.len ? 'yes' : 'no';
@@ -253,7 +264,10 @@ function qeAnswers(record, world, ref = qeSeekerRef(record, world)) {
         ];
     }
     return [
-        ...ref.lines.map((i) => ({ a: 'l:' + ref.transit.refs[i], name: ref.transit.refs[i] })),
+        ...ref.lines.map((i) => ({
+            a: 'l:' + ref.transit.refs[i],
+            name: qeLineName(ref.transit, i),
+        })),
         { a: 'none' },
     ];
 }
@@ -278,7 +292,7 @@ function qeStationCan(record, world, station, answer, ref = qeSeekerRef(record, 
             return answer === 'hotter' ? s > -r : s < r;
         }
         case 'line':
-            return station.lines.includes(record.line) === (answer === 'yes');
+            return station.lines.some((key) => lineIs(key, record.line)) === (answer === 'yes');
         case 'namelen':
             return (qeNameLength(station.name) === record.len) === (answer === 'yes');
         case 'near': {
@@ -336,7 +350,7 @@ function qeStationCan(record, world, station, answer, ref = qeSeekerRef(record, 
             const d = geoDist(lat, lng, at[0], at[1]);
             if (answer === 'none') return d + r > reach;
             if (d - r > reach) return false;
-            const want = ref.transit.refs.indexOf(answer.slice(2));
+            const want = ref.transit.refs.findIndex((key) => lineIs(key, answer.slice(2)));
             if (!ref.lines.includes(want)) return true;
             return qeSamples(station, r).some(
                 (p) =>

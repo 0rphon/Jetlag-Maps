@@ -63,8 +63,8 @@ const NETWORK = {
         { lat: 52.42, lon: 13.256, name: 'Burg' },
         { lat: 52.42, lon: 13.27, name: 'Ende' },
     ],
-    // Two routes that carry the same ref, 13 km apart – as a cable car and a
-    // shuttle bus do in a real city: one route relation, and one track, each.
+    // One line in two pieces 13 km apart, both of the same kind: one route
+    // relation, and one track, each.
     T5: [
         [
             { lat: 52.46, lon: 13.3, name: 'Tal' },
@@ -77,13 +77,32 @@ const NETWORK = {
             { lat: 52.47, lon: 13.52, name: 'Shuttle Tor' },
         ],
     ],
+    // One number, two kinds of line – as San Francisco's "PH" is both a cable
+    // car and a shuttle bus: a tram and, 13 km away, a bus (ROUTE_KINDS)
+    T6: [
+        [
+            { lat: 52.44, lon: 13.3, name: 'Seil Tal' },
+            { lat: 52.44, lon: 13.31, name: 'Seil Hang' },
+            { lat: 52.44, lon: 13.32, name: 'Seil Gipfel' },
+        ],
+        [
+            { lat: 52.43, lon: 13.5, name: 'Bus Park' },
+            { lat: 52.43, lon: 13.51, name: 'Bus Halle' },
+            { lat: 52.43, lon: 13.52, name: 'Bus Tor' },
+        ],
+    ],
 };
+// The kind of each stretch; everything else is the kind the list of rail
+// lines has it as (RAIL_CATALOG), or a subway
+const ROUTE_KINDS = { T6: ['tram', 'bus'] };
 
 function syntheticRoute(ref) {
     const base = [...ref].reduce((sum, ch) => sum + ch.charCodeAt(0), 0) * 100;
     const plan = NETWORK[ref] ?? DEFAULT_STOPS;
     // one route relation per stretch – a ref that two routes share has two
     const stretches = Array.isArray(plan[0]) ? plan : [plan];
+    const listed = RAIL_CATALOG.elements.find((rel) => rel.tags.ref === ref)?.tags.route;
+    const kinds = ROUTE_KINDS[ref] ?? stretches.map(() => listed ?? 'subway');
     let n = 0;
     const elements = [];
     stretches.forEach((stretch, k) => {
@@ -96,7 +115,12 @@ function syntheticRoute(ref) {
             {
                 type: 'relation',
                 id: 800000 + base + k,
-                tags: { type: 'route', route: 'subway', ref, name: `${ref}: Nord => Süd` },
+                tags: {
+                    type: 'route',
+                    route: kinds[k],
+                    ref,
+                    name: kinds[k] === 'bus' ? `${ref} Shuttle` : `${ref}: Nord => Süd`,
+                },
                 members: [
                     ...stops.map((s) => ({
                         type: 'node',
@@ -139,6 +163,7 @@ const RAIL_CATALOG = {
         railRoute(103, 'subway', 'U8', { name: 'U8: Wittenau => Hermannstraße' }),
         railRoute(104, 'light_rail', 'S1'),
         railRoute(105, 'tram', 'M10'),
+        railRoute(108, 'tram', 'T6', { from: 'Seil Tal', to: 'Seil Gipfel' }),
         railRoute(106, 'train', 'RE1', { service: 'regional' }),
         railRoute(107, 'train', 'ICE 28', { service: 'high_speed' }),
     ],

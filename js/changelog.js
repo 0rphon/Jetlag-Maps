@@ -1,7 +1,11 @@
 const CHANGELOG = [
     {
         date: '2026-12-11',
-        text: 'Map maker: a station can be removed from the map – tap it, "Remove from this map". It is no station of the game then: no hiding zone, the seekers do not count it, and the track beyond the last station that is left turns grey. Useful where two routes share a name and only one of them belongs in the game. The Stations page lists the removed ones, each with "Put back on the map". Save the map, and a running game picks it up with "Change map"',
+        text: 'Fixed: a line took along every bus or ferry that had the same number – in San Francisco the cable car "PH" came with a shuttle bus in the Presidio, and the L, J and F with buses from the East Bay. A line is now its kind and its number: a line ticked in the list is only that rail line, and a number typed in that belongs to more than one kind of line asks which one. Two lines with one number on the map say which is which ("PH (Tram)", "PH (Bus)"). Maps saved before work as they are and store the kind the next time they are saved',
+    },
+    {
+        date: '2026-12-11',
+        text: 'Map maker: a station can be removed from the map – tap it, "Remove from this map". It is no station of the game then: no hiding zone, the seekers do not count it, and the track beyond the last station that is left turns grey. Useful for a stretch of a line that does not belong in the game. The Stations page lists the removed ones, each with "Put back on the map". Save the map, and a running game picks it up with "Change map"',
     },
     {
         date: '2026-12-11',

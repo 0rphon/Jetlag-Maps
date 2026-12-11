@@ -122,7 +122,7 @@ test('"Make" on the start screen opens the map maker; a line gets one dot per st
     await tab(page, 'setup');
     await expect(page.locator('#mapStatus')).toHaveText('New map – not saved yet');
     expect(await savedMaps()).toEqual([]);
-    await expect.poll(() => draftRoute(page)).toEqual(['U2']);
+    await expect.poll(() => draftRoute(page)).toEqual(['subway:U2']);
     // … so it survives a reload, without asking Overpass again
     await reload(page);
     expect(await mode(page)).toBe('maker');
@@ -180,7 +180,7 @@ test('station dots can be hidden and shown; removing the line removes them', asy
     await page.uncheck('#routeStopsToggle');
     await expectStopDots(page, 0);
     // The choice is remembered on this device
-    await expect.poll(() => draftRoute(page)).toEqual(['U2']);
+    await expect.poll(() => draftRoute(page)).toEqual(['subway:U2']);
     await reload(page);
     await expect(lineEntry(page, 'U2')).toContainText('29 stations');
     await expectStopDots(page, 0);
@@ -276,7 +276,7 @@ test('choosing a city lists its rail lines; ticking draws a line, unticking remo
     await expect(lineTick(page, 'S1')).toBeChecked();
 
     // Reload: the ticks are back, and the list came from the server's cache
-    await expect.poll(() => draftRoute(page)).toEqual(['U2', 'S1']);
+    await expect.poll(() => draftRoute(page)).toEqual(['subway:U2', 'light_rail:S1']);
     await reload(page);
     await expect(lineTick(page, 'U2')).toBeChecked();
     await expect(lineTick(page, 'S1')).toBeChecked();
@@ -331,7 +331,7 @@ test('lines that fail in a bulk download are retried once the others are through
     await expect(lineEntry(page, 'S1')).toContainText('Could not be loaded');
     expect((await line(page, 'S1')).retries).toBe(3);
     expect(stack.mock.routeCalls('S1')).toBe(12); // (1 + 3 retries) × 3 by the server
-    expect((await state(page)).route).toEqual(['U2', 'U8', 'S1']);
+    expect((await state(page)).route).toEqual(['subway:U2', 'subway:U8', 'light_rail:S1']);
     await expect(lineChip(page, 'S1')).toHaveClass(/rc-failed/);
 
     stack.mock.failRefs.delete('S1');
@@ -498,7 +498,7 @@ test('saving a map stores it on the server and fetches its game data; the game t
         city: 'Berlin',
         size: 'M',
         gz: [],
-        route: ['T1'],
+        route: ['subway:T1'],
         adm: [],
         off: [],
         q: [],
@@ -653,7 +653,9 @@ test('saved maps can be opened, changed, renamed, overwritten and deleted', asyn
         [alt, 'Neu'],
         [zweite, 'Zweite'],
     ]);
-    expect((await savedMap(alt)).state.route).toEqual(['U2', 'S1']);
+    // (U2 came from a map saved with the bare number: it is stored with its
+    // kind from now on)
+    expect((await savedMap(alt)).state.route).toEqual(['subway:U2', 'light_rail:S1']);
     // … but not to the name of another map
     await page.fill('#mapName', 'zweite');
     await page.click('#mapSaveBtn');
@@ -676,7 +678,7 @@ test('saved maps can be opened, changed, renamed, overwritten and deleted', asyn
     await dialog(page).getByRole('button', { name: 'Overwrite' }).click();
     await expect(page.locator('#mapStatus')).toHaveText('Saved on the server');
     expect(await savedMaps()).toHaveLength(2);
-    expect((await savedMap(zweite)).state.route).toEqual(['M10']);
+    expect((await savedMap(zweite)).state.route).toEqual(['tram:M10']);
     await expect(page.locator('#mapSelect')).toHaveValue(zweite);
 
     // Delete
@@ -1026,6 +1028,106 @@ test('a station can be removed from the map: it is no station of the game, and t
     // … for the hiders neither: the map of the game says which they are
     const published = (await stack.api('game/map')).data.map;
     expect([...published.off].sort()).toEqual([...off].sort());
+});
+
+test('one number, two kinds of line: each is a line of its own; an older map keeps only its rail line', async ({
+    browser,
+}) => {
+    // T6 is a tram (Seil Tal – Hang – Gipfel) and, 13 km away, a shuttle bus
+    // with the same number – as "PH" is in San Francisco. A map saved before
+    // the kind was stored holds the bare number; its line came from the list
+    // of rail lines.
+    const id = await createMap('Alt', { route: ['T6'], gz: ['o:R62422'] });
+    const page = await open(browser, { mode: 'maker' });
+    await pickMap(page, 'Alt');
+    const names = () => page.evaluate(() => stationList.map((s) => s.name).sort());
+    const route = async () => (await state(page)).route;
+    const entries = page.locator('#busRouteList .item');
+    await expect.poll(names).toEqual(['Seil Gipfel', 'Seil Hang', 'Seil Tal']);
+    await expect(lineEntry(page, 'T6')).toContainText('3 stations');
+    await expect(lineTick(page, 'T6')).toBeChecked();
+    await expect(page.locator('#mapStatus')).toHaveText('Saved on the server');
+    // Saving stores its kind
+    await saveMap(page, 'Alt');
+    await expect(status(page)).toHaveText('Map “Alt” saved');
+    expect((await savedMap(id)).state.route).toEqual(['tram:T6']);
+    await expect(page.locator('#mapStatus')).toHaveText('Saved on the server');
+    // … and its stations say so: the popup still names the line
+    expect(await page.evaluate(() => stationList.map((s) => s.lines))).toEqual([
+        ['tram:T6'],
+        ['tram:T6'],
+        ['tram:T6'],
+    ]);
+    await page.evaluate(() => stationShow(stationList[0]));
+    await expect(popup(page).locator('.popup-line')).toHaveText(['T6']);
+    await page.evaluate(() => map.closePopup());
+
+    // Typing the number adds the kind that is not on the map yet: the bus.
+    // Two lines with one number say which is which.
+    await addLine(page, 'T6');
+    await expect(entries).toHaveCount(2);
+    await expect(entries.nth(1)).toContainText('3 stations');
+    await expect(entries.nth(0)).toContainText('Line T6 (Tram)');
+    await expect(entries.nth(1)).toContainText('Line T6 (Bus)');
+    expect(await route()).toEqual(['tram:T6', 'bus:T6']);
+    await expect
+        .poll(names)
+        .toEqual(['Bus Halle', 'Bus Park', 'Bus Tor', 'Seil Gipfel', 'Seil Hang', 'Seil Tal']);
+    await tab(page, 'stations');
+    await page.fill('#stSearch', 'Bus Park');
+    await expect(page.locator('#stList .st-row')).toHaveCount(1);
+    await expect(page.locator('#stList .st-row .item-sub')).toHaveText('T6 (Bus)');
+    await page.fill('#stSearch', '');
+    // Both are there now
+    await addLine(page, 'T6');
+    await expect(status(page)).toHaveText('Line T6 is already on the map');
+    await expect(entries).toHaveCount(2);
+
+    // In a game the questions tell them apart, too
+    await saveMap(page, 'Alt');
+    await expect(status(page)).toHaveText('Map “Alt” saved');
+    expect((await savedMap(id)).state.route).toEqual(['tram:T6', 'bus:T6']);
+    const game = await open(browser);
+    await startGame(game, 'Zwei Arten', 'pw', { map: 'Alt' });
+    await expect.poll(() => game.evaluate(() => busRoutesDrawn().length)).toBe(2);
+    expect(await game.evaluate(() => qTransit().refs)).toEqual(['tram:T6', 'bus:T6']);
+    expect(await game.evaluate(() => qTransit().names)).toEqual(['T6 (Tram)', 'T6 (Bus)']);
+    const park = await game.evaluate(() => stationList.find((s) => s.name === 'Bus Park').lines);
+    expect(park).toEqual(['bus:T6']);
+    await game.context().close();
+
+    // Unticking the tram in the list leaves the bus
+    await tab(page, 'setup');
+    await lineChip(page, 'T6').click();
+    await expect(entries).toHaveCount(1);
+    await expect(entries).toContainText('Line T6');
+    await expect(entries).not.toContainText('(Bus)');
+    await expect(lineTick(page, 'T6')).not.toBeChecked();
+    expect(await route()).toEqual(['bus:T6']);
+
+    // With neither on the map, typing the number asks which one
+    await entries.locator('[data-act="remove"]').click();
+    await expect(entries).toHaveCount(0);
+    await addLine(page, 'T6');
+    await expect(dialog(page)).toContainText('More than one line “T6”');
+    const kinds = dialog(page).locator('select');
+    await expect(kinds.locator('option')).toHaveText([
+        'Tram – T6: Nord => Süd',
+        'Bus – T6 Shuttle',
+    ]);
+    await expect(kinds).toHaveValue('tram');
+    // Cancel adds nothing
+    await dialog(page).getByRole('button', { name: 'Cancel' }).click();
+    await expect(dialog(page)).toHaveCount(0);
+    expect(await route()).toEqual([]);
+    await addLine(page, 'T6');
+    await dialog(page).locator('select').selectOption('bus');
+    await dialog(page).getByRole('button', { name: 'Add' }).click();
+    await expect(lineEntry(page, 'T6')).toContainText('3 stations');
+    expect(await route()).toEqual(['bus:T6']);
+    await expect.poll(names).toEqual(['Bus Halle', 'Bus Park', 'Bus Tor']);
+    // One Overpass request for the number, however often it was looked up
+    expect(stack.mock.routeCalls('T6')).toBe(1);
 });
 
 test('lines, stations and the play area stay in place while the map is zoomed, dragged and resized', async ({

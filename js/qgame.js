@@ -189,7 +189,13 @@ function qTransit() {
             owner.push(i);
         }
     });
-    _qTransit = { refs: items.map((item) => item.ref), lines, owner, index: geoLineIndex(lines) };
+    _qTransit = {
+        refs: items.map((item) => item.key),
+        names: items.map((item) => busRouteLabel(item.key)),
+        lines,
+        owner,
+        index: geoLineIndex(lines),
+    };
     return _qTransit;
 }
 

@@ -47,7 +47,7 @@ function stationsRebuild() {
         }
     }
     const all = mergeLineStations(
-        drawn.map((item) => ({ ref: item.ref, stops: item.stopsInside })),
+        drawn.map((item) => ({ ref: item.key, stops: item.stopsInside })),
     );
     _stationsAll = geoPointIndex(all);
     const off = new Set([...stationsOff].map(stationOffHit).filter(Boolean));
@@ -121,12 +121,16 @@ function stationSelect(station) {
     topCanvas.redraw();
 }
 
+// The lines of a station, as the players call them (HTML)
+const stationLinesText = (station) =>
+    station.lines.map((key) => esc(busRouteLabel(key))).join(' · ');
+
 function stationLineChips(station) {
     return busRoutesDrawn()
-        .filter((item) => station.lines.includes(item.ref))
+        .filter((item) => station.lines.includes(item.key))
         .map(
             (line) =>
-                `<span class="popup-line"><i style="background:${line.color}"></i>${esc(line.ref)}</span>`,
+                `<span class="popup-line"><i style="background:${line.color}"></i>${esc(busRouteLabel(line.key))}</span>`,
         )
         .join('');
 }
@@ -150,7 +154,7 @@ function stationPopupHtml(stop, item) {
             <div class="popup-lines">${busRouteLinesAt(stop)
                 .map(
                     (line) =>
-                        `<span class="popup-line"><i style="background:${line.color}"></i>${esc(line.ref)}</span>`,
+                        `<span class="popup-line"><i style="background:${line.color}"></i>${esc(busRouteLabel(line.key))}</span>`,
                 )
                 .join('')}</div>
             ${gameZoneActive() ? `<div class="popup-zone out">${esc(t('popup_out_zone'))}</div>` : ''}
@@ -307,7 +311,7 @@ function stationsRender() {
     const found = (s) =>
         !needle ||
         stationName(s).toLowerCase().includes(needle) ||
-        s.lines.some((ref) => ref.toLowerCase() === needle);
+        s.lines.some((key) => lineKeyParse(key).ref.toLowerCase() === needle);
     const rows = stationList.filter(
         (s) => (filter === 'all' || (filter === 'out') === s.out) && found(s),
     );
@@ -323,7 +327,7 @@ function stationsRender() {
                 <div class="item-text">
                     <div>${esc(stationName(s))}</div>
                     <div class="item-sub">${
-                        game && s.out ? esc(stationVerdictText(s)) : s.lines.map(esc).join(' · ')
+                        game && s.out ? esc(stationVerdictText(s)) : stationLinesText(s)
                     }</div>
                 </div>
                 <span class="chev">›</span>
@@ -353,7 +357,7 @@ function stationsRemovedHtml(removed) {
                 <button type="button" class="item-main" data-act="st-show" data-id="${esc(s.id)}">
                     <span class="item-text">
                         <span>${esc(stationName(s))}</span>
-                        <span class="item-sub">${s.lines.map(esc).join(' · ')}</span>
+                        <span class="item-sub">${stationLinesText(s)}</span>
                     </span>
                 </button>
                 <button type="button" class="ghost small" data-act="st-restore" data-id="${esc(s.id)}">${esc(t('btn_st_restore'))}</button>

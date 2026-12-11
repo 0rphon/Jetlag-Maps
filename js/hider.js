@@ -290,7 +290,7 @@ function hiderZoneHtml(at) {
             <button type="button" class="ghost small" data-act="h-station" data-id="${id}">${esc(t('btn_hider_station_off'))}</button>
         </div>
         ${verdict}
-        <div class="h-row"><span>${esc(t('qn_line'))}</span><b>${station.lines.map(esc).join(' · ')}</b></div>
+        <div class="h-row"><span>${esc(t('qn_line'))}</span><b>${stationLinesText(station)}</b></div>
         <div class="h-row"><span>${esc(t('qn_namelen'))}</span><b>${esc(
             tf('status_hider_namelen', qeNameLength(stationName(station))),
         )}</b></div>`;
