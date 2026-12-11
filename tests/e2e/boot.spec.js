@@ -272,29 +272,15 @@ test('an error on the way: what it was and where, and a way to reset the device'
     expect(await mode(page)).toBe('maker');
 });
 
-test('the card speaks German to a German device, and English when even the texts are missing', async ({
-    browser,
-}) => {
+test('the card speaks even when the texts of the app are missing', async ({ browser }) => {
     const { url } = theStack();
     const d = await device(browser);
     const { page, context } = d;
-    await context.addInitScript(() => localStorage.setItem('hs.lang', 'de'));
-    await context.route('**/js/modes.js', (route) => route.abort());
-    await page.goto(url + '/');
-    await expect(card(page).locator('h2')).toHaveText('Die App startet nicht');
-    await expect(
-        card(page).getByRole('button', { name: 'Erneut versuchen', exact: true }),
-    ).toBeVisible();
-    await expect(card(page)).toContainText('Dieses Gerät zurücksetzen');
-    await expect(problem(page)).toContainText('not loaded: js/modes.js');
-    // bootApp() lives in that file
-    await expect(problem(page)).toContainText(/bootApp/);
-    d.errors.length = 0;
-
     await context.route('**/langs/*.js', (route) => route.abort());
-    await page.reload();
+    await page.goto(url + '/');
     await expect(card(page).locator('h2')).toHaveText('The app is not starting');
-    await expect(problem(page)).toContainText('not loaded: langs/de.js');
+    await expect(card(page).getByRole('button', { name: 'Try again', exact: true })).toBeVisible();
+    await expect(card(page)).toContainText('Reset this device');
     await expect(problem(page)).toContainText('not loaded: langs/en.js');
     d.errors.length = 0;
 });

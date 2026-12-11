@@ -469,10 +469,6 @@ async function newDevice(browser, baseUrl, options = {}) {
     const blocked = [];
     const errors = [];
 
-    // English unless the test itself switches the language
-    await context.addInitScript(() => {
-        if (!localStorage.getItem('hs.lang')) localStorage.setItem('hs.lang', 'en');
-    });
     await context.route(
         (url) => !url.href.startsWith(baseUrl),
         async (route) => {

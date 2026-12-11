@@ -184,6 +184,50 @@ test('game sizes set the hiding zone and the time to answer', () => {
     );
 });
 
+test('the size that suits a map goes by its stations and the size of its play area', () => {
+    const SQ_MI = Q.Q_SQ_MILE_KM2;
+    assert.ok(Math.abs(SQ_MI - 2.589988) < 1e-6);
+    const suggest = (sqMiles, stations) => Q.qSuggestSize(sqMiles * SQ_MI, stations);
+
+    // Where both agree: small up to 100 stations / 100 sq mi, medium up to
+    // 500 / 1,000, large from there
+    assert.deepEqual(suggest(40, 60), { size: 'S', byArea: 'S', byStations: 'S' });
+    assert.deepEqual(suggest(99, 99), { size: 'S', byArea: 'S', byStations: 'S' });
+    assert.deepEqual(suggest(100, 100), { size: 'M', byArea: 'M', byStations: 'M' });
+    assert.deepEqual(suggest(344, 300), { size: 'M', byArea: 'M', byStations: 'M' });
+    assert.deepEqual(suggest(999, 499), { size: 'M', byArea: 'M', byStations: 'M' });
+    assert.deepEqual(suggest(1000, 500), { size: 'L', byArea: 'L', byStations: 'L' });
+    assert.deepEqual(suggest(16000, 1800), { size: 'L', byArea: 'L', byStations: 'L' });
+
+    // Only one of them known: a map without lines, lines without a play area
+    assert.deepEqual(suggest(344, 0), { size: 'M', byArea: 'M', byStations: null });
+    assert.deepEqual(suggest(0, 620), { size: 'L', byArea: null, byStations: 'L' });
+    assert.deepEqual(suggest(0, 0), { size: null, byArea: null, byStations: null });
+    assert.deepEqual(Q.qSuggestSize(null, undefined).size, null);
+
+    // Where they disagree, the middle of the two – the one that is further
+    // from the other's size counts for more
+    // (just medium by area, far down in small by stations)
+    assert.deepEqual(suggest(110, 12), { size: 'S', byArea: 'M', byStations: 'S' });
+    // (well into medium by area, just short of it by stations)
+    assert.deepEqual(suggest(600, 90), { size: 'M', byArea: 'M', byStations: 'S' });
+    // (a region with a single line: large by area, small by stations)
+    assert.deepEqual(suggest(5000, 40), { size: 'M', byArea: 'L', byStations: 'S' });
+    // (a dense centre: small by area, large by stops)
+    assert.deepEqual(suggest(30, 700), { size: 'M', byArea: 'S', byStations: 'L' });
+
+    // More of either never makes the game smaller
+    const order = ['S', 'M', 'L'];
+    for (const stations of [5, 50, 150, 600, 5000]) {
+        let before = 0;
+        for (const sqMiles of [1, 10, 90, 110, 900, 1100, 50000]) {
+            const at = order.indexOf(suggest(sqMiles, stations).size);
+            assert.ok(at >= before, `${sqMiles} sq mi, ${stations} stations`);
+            before = at;
+        }
+    }
+});
+
 test('a saved question keeps only what belongs to it', () => {
     const clean = Q.qCleanRecord({
         id: 'abc',

@@ -273,9 +273,12 @@ async function expectPixel(page, pane, place, want, offset) {
         .toBe('as expected');
 }
 
-// The shading of everything that is ruled out (js/qpaint.js)
+// The shading of everything that is ruled out (js/qpaint.js) …
 const SHADE = ['#0d1117', 0.55];
 const expectShaded = (page, place) => expectPixel(page, 'baseCanvas', place, SHADE);
+// … and of what lies outside the play area, a little darker
+const SHADE_OUTSIDE = ['#0d1117', 0.7];
+const expectOutside = (page, place) => expectPixel(page, 'baseCanvas', place, SHADE_OUTSIDE);
 const expectClear = (page, place) => expectPixel(page, 'baseCanvas', place, null);
 
 // A station dot: filled, with a ring – the ring is `radius` pixels from the centre
@@ -346,6 +349,21 @@ const clickMap = async (page, place) => {
     const at = await screenPoint(page, place);
     await page.mouse.click(at.x, at.y);
 };
+// A finger put down on one place of the map and dragged to another (real
+// touch events – what a phone sends – in a few steps)
+async function touchDrag(page, from, to, steps = 6) {
+    const a = await screenPoint(page, from);
+    const b = await screenPoint(page, to);
+    const cdp = await page.context().newCDPSession(page);
+    const send = (type, touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+    await send('touchStart', [{ x: a.x, y: a.y }]);
+    for (let i = 1; i <= steps; i++) {
+        const share = i / steps;
+        await send('touchMove', [{ x: a.x + (b.x - a.x) * share, y: a.y + (b.y - a.y) * share }]);
+    }
+    await send('touchEnd', []);
+    await cdp.detach();
+}
 const showOnMap = (page, centre, zoom) =>
     page.evaluate(([c, z]) => void map.setView(c, z, { animate: false }), [centre, zoom]);
 const popup = (page) => page.locator('.leaflet-popup-content');
@@ -406,14 +424,17 @@ module.exports = {
     pixel,
     expectPixel,
     expectShaded,
+    expectOutside,
     expectClear,
     SHADE,
+    SHADE_OUTSIDE,
     expectDot,
     expectOutline,
     stopDots,
     expectStopDots,
     screenPoint,
     clickMap,
+    touchDrag,
     showOnMap,
     popup,
     line,

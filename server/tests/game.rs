@@ -687,10 +687,12 @@ fn played_state() -> Value {
     })
 }
 
+/// What everybody may see of it: the map and the places the players corrected.
 fn map_part() -> Value {
     json!({
         "v": 1, "city": "Berlin", "size": "M", "adm": ["1=4"],
         "gz": ["o:R62422"], "route": ["U2", "S1"],
+        "px": ["museum:n1"], "pa": [],
     })
 }
 
@@ -714,12 +716,12 @@ async fn the_map_of_a_game_is_public_but_its_questions_are_not() {
     // The state itself still needs the token.
     assert_eq!(app.get(STATE_PATH).await.status, StatusCode::UNAUTHORIZED);
 
-    // Questions asked, answers given, a station ruled out, a place struck
-    // off: the public map stays exactly what the game was started with.
+    // Questions asked, answers given, a station ruled out, a round finished:
+    // the public map stays exactly what the game was started with.
     let mut state = played_state();
     state["q"] = json!(["{\"a\":\"no\",\"at\":[52.51,13.41],\"id\":\"q2\",\"k\":\"radar:1\"}"]);
     state["out"] = json!([]);
-    state["px"] = json!(["zoo:n7"]);
+    state["res"] = json!(["{\"hider\":\"Ada\",\"id\":\"r1\",\"s\":4711}"]);
     let put = app
         .put_json(
             STATE_PATH,
@@ -733,17 +735,18 @@ async fn the_map_of_a_game_is_public_but_its_questions_are_not() {
     assert_eq!(reply["map"], map_part());
     let text = app.get(MAP_PATH).await.text();
     for secret in [
-        "52.51", "zoo", "radar", "photos", "\"q\"", "\"out\"", "\"ban\"", "\"rd\"", "\"px\"",
-        &token,
+        "52.51", "radar", "photos", "Ada", "4711", "\"q\"", "\"out\"", "\"ban\"", "\"rd\"",
+        "\"res\"", &token,
     ] {
         assert!(!text.contains(secret), "{secret} in {text}");
     }
 
-    // The game is put on another map: that one is shown from now on – and
-    // still without the questions.
-    state["gz"] = json!(["o:R62422", "o:R62504"]);
-    state["route"] = json!(["U2"]);
-    state["size"] = json!("L");
+    // The players correct the places of the map – one does not count, one was
+    // missing: the hider answers by the same places, so these are shown.
+    let added =
+        "{\"at\":[52.52,13.4],\"id\":\"p1\",\"kind\":\"museum\",\"name\":\"Depot\",\"u\":5}";
+    state["px"] = json!(["museum:n1", "zoo:n7"]);
+    state["pa"] = json!([added]);
     let put = app
         .put_json(
             STATE_PATH,
@@ -754,18 +757,49 @@ async fn the_map_of_a_game_is_public_but_its_questions_are_not() {
     assert_eq!(put.json(), json!({ "version": 3 }));
     let reply = app.get(MAP_PATH).await.json();
     assert_eq!(reply["mapVersion"], 2);
+    assert_eq!(reply["map"]["px"], json!(["museum:n1", "zoo:n7"]));
+    assert_eq!(reply["map"]["pa"], json!([added]));
+    // (the same places in another order, from another phone, are no news)
+    state["px"] = json!(["zoo:n7", "museum:n1"]);
+    state["q"] = json!([]);
+    let put = app
+        .put_json(
+            STATE_PATH,
+            Some(&token),
+            &json!({ "baseVersion": 3, "state": state }),
+        )
+        .await;
+    assert_eq!(put.json(), json!({ "version": 4 }));
+    assert_eq!(app.get(MAP_PATH).await.json()["mapVersion"], 2);
+
+    // The game is put on another map: that one is shown from now on – and
+    // still without the questions.
+    state["gz"] = json!(["o:R62422", "o:R62504"]);
+    state["route"] = json!(["U2"]);
+    state["size"] = json!("L");
+    let put = app
+        .put_json(
+            STATE_PATH,
+            Some(&token),
+            &json!({ "baseVersion": 4, "state": state }),
+        )
+        .await;
+    assert_eq!(put.json(), json!({ "version": 5 }));
+    let reply = app.get(MAP_PATH).await.json();
+    assert_eq!(reply["mapVersion"], 3);
     assert_eq!(
         reply["map"],
         json!({
             "v": 1, "city": "Berlin", "size": "L", "adm": ["1=4"],
             "gz": ["o:R62422", "o:R62504"], "route": ["U2"],
+            "px": ["zoo:n7", "museum:n1"], "pa": [added],
         })
     );
-    assert_eq!(app.get("/api/status").await.json()["game"]["mapVersion"], 2);
+    assert_eq!(app.get("/api/status").await.json()["game"]["mapVersion"], 3);
 
     // It is stored with the game …
     let stored = read_json(&app.data_dir.join("game.json"));
-    assert_eq!(stored["mapVersion"], 2);
+    assert_eq!(stored["mapVersion"], 3);
     assert_eq!(stored["map"], reply["map"]);
 
     // … and gone with it.
@@ -798,6 +832,32 @@ async fn a_game_stored_before_maps_were_public_gets_its_map_from_its_state() {
     // The game goes on as before.
     let state = app.get_as(STATE_PATH, &token).await.json();
     assert_eq!(state["state"], played_state());
+}
+
+#[tokio::test]
+async fn a_game_stored_before_its_places_were_public_shows_them_from_the_next_start() {
+    let tmp = temp_dir();
+    let token = {
+        let app = spawn_app_in(tmp.clone(), |_| {}).await;
+        create_game(&app, "Old", "pw", played_state()).await.0
+    };
+    // What the file looked like before: a map without the corrected places.
+    let path = tmp.path().join("data/game.json");
+    let mut stored = read_json(&path);
+    let map = stored["map"].as_object_mut().unwrap();
+    assert!(map.remove("px").is_some());
+    assert!(map.remove("pa").is_some());
+    assert_eq!(stored["mapVersion"], 1);
+    std::fs::write(&path, stored.to_string()).unwrap();
+
+    // Devices that show the map notice by its version that there is more now.
+    let app = spawn_app_in(tmp.clone(), |_| {}).await;
+    let reply = app.get(MAP_PATH).await.json();
+    assert_eq!(reply["mapVersion"], 2);
+    assert_eq!(reply["map"], map_part());
+    let state = app.get_as(STATE_PATH, &token).await.json();
+    assert_eq!(state["state"], played_state());
+    assert_eq!(state["version"], 1);
 }
 
 #[tokio::test]

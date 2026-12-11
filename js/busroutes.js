@@ -12,8 +12,8 @@ let BUS_ROUTE_COLORS = COLOR_THEMES[colorMode].busRoute;
 // from a map – it is retried automatically (busRouteAutoRetry) and by hand (↻).
 // problem: why it failed – 'error' (worth retrying) | 'notfound' | 'nogeom'.
 // chains:  the line as [[lat, lng], …] paths (mapgeom.js)
-// geom:    { inside, outside } – the chains cut at the border of the play
-//          area, as world paths ready to be painted
+// geom:    { inside, outside } – the chains cut where the line leaves the
+//          play area (busRouteBuildGeom), as world paths ready to be painted
 // stops:   [{ name, lat, lng, x, y, inside, station }] – station: the station
 //          of the map this stop belongs to (stations.js), null outside the
 //          play area
@@ -101,25 +101,35 @@ function busRouteGeometry(data) {
     return { chains: routeChains(ways), names };
 }
 
-// ── Cut a line at the border of the play area ─────────────────────────────────
+// ── Cut a line where it leaves the play area ──────────────────────────────────
 // Fills item.geom (and the stations' inside flags) from item.chains. Done when
 // the line arrives and again whenever the play area changes.
+// A line that runs on out of the play area is drawn in its colour as far as
+// its last station inside, and grey from there: the stretch between that
+// station and the border is of no more use to the players than what lies
+// beyond it. (A line whose stops are not known is cut at the border.)
 function busRouteBuildGeom(item) {
-    let inside = item.chains;
-    let outside = [];
-    if (gameZoneActive()) {
-        inside = [];
-        for (const chain of item.chains) {
-            const parts = splitPathByZone(chain, gameZoneContains);
-            for (const part of parts.inside) inside.push(part);
-            for (const part of parts.outside) outside.push(part);
-        }
-    }
-    item.insideChains = inside; // as [[lat, lng], …], for the questions (qgame.js)
-    item.geom = { inside: inside.map(worldPath), outside: outside.map(worldPath) };
     for (const stop of item.stops) stop.inside = gameZoneContains(stop.lat, stop.lng);
     item.stopsInside = item.stops.filter((stop) => stop.inside);
     item.stopsOutside = item.stops.filter((stop) => !stop.inside);
+
+    let within = item.chains; // the chains cut at the border
+    let inside = item.chains; // … and what of them is drawn in the line's colour
+    let outside = [];
+    if (gameZoneActive() && item.stops.length) {
+        const stops = item.stopsInside.map((stop) => [stop.lat, stop.lng]);
+        ({ inside, outside, within } = splitLineByStops(item.chains, gameZoneContains, stops));
+    } else if (gameZoneActive()) {
+        within = [];
+        for (const chain of item.chains) {
+            const parts = splitPathByZone(chain, gameZoneContains);
+            for (const part of parts.inside) within.push(part);
+            for (const part of parts.outside) outside.push(part);
+        }
+        inside = within;
+    }
+    item.insideChains = within; // as [[lat, lng], …], for the questions (qgame.js)
+    item.geom = { inside: inside.map(worldPath), outside: outside.map(worldPath) };
     busRouteSortStops(item);
 }
 

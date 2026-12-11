@@ -38,6 +38,7 @@ const {
     ask,
     answer,
     expectShaded,
+    expectOutside,
     expectClear,
     expectPixel,
     pixel,
@@ -57,14 +58,20 @@ const pickRow = (page, key) => page.locator(`#qPickList [data-key="${key}"]`);
 const logRows = (page) => page.locator('#qLog .log-row');
 // The whole of Berlin on a phone's screen
 const overview = (page) => showOnMap(page, STATIONS.Mitte, 10);
-// A tap of a finger on a place of the map
+// A tap of a finger on a place of the map (once the map has come to rest:
+// a popup that opens moves it into view)
 async function tapMap(page, place) {
+    await expect
+        .poll(() => page.evaluate(() => !map._animatingZoom && !map._panAnim?._inProgress))
+        .toBe(true);
     const at = await screenPoint(page, place);
     await page.touchscreen.tap(at.x, at.y);
 }
 
 // Places that are clear of the lines, the stations and every outline drawn
 const NORTH_WEST = [52.53, 13.3];
+// … and one beyond the southern edge of the play area
+const OFF_THE_MAP = [52.3, 13.3];
 const NORTH_EAST = [52.53, 13.5];
 const SOUTH_EAST = [52.44, 13.45];
 const NEAR_MITTE = [52.51, 13.42];
@@ -129,7 +136,7 @@ test('a question is chosen, sent and answered: the picker, the card on the map, 
     // and the card now waits for the answer with the clock running
     await card.locator('[data-act="q-ask"]').click();
     await expect(status(page)).toHaveText('Question copied – send it to the hider.');
-    expect(await clipboard(page)).toBe('Are you within 3 mi (4.83 km) of me?');
+    expect(await clipboard(page)).toBe('Are you within 3 mi (4.83 km) of me?\n52.50000, 13.40000');
     await expect(card.locator('.log-num')).toHaveText('1');
     await expect(card.locator('.timer')).toHaveText(/^4:5\d$/);
     await expect(card.locator('.timer')).not.toHaveClass(/over/);
@@ -140,7 +147,7 @@ test('a question is chosen, sent and answered: the picker, the card on the map, 
     await page.evaluate(() => navigator.clipboard.writeText(''));
     await card.getByRole('button', { name: 'Copy' }).click();
     await expect(status(page)).toHaveText('Copied');
-    expect(await clipboard(page)).toBe('Are you within 3 mi (4.83 km) of me?');
+    expect(await clipboard(page)).toBe('Are you within 3 mi (4.83 km) of me?\n52.50000, 13.40000');
     // nothing is ruled out before the answer
     await expect(chip(page)).toHaveText('🚉 9 / 9');
 
@@ -193,6 +200,9 @@ test('an answer can be changed, hidden on the map and deleted – deleting asks 
     await overview(page);
     await expectShaded(page, NORTH_WEST);
     await expectClear(page, NEAR_MITTE);
+    // … and beyond the edge of the play area it is as dark as it always is
+    // there, a little darker than what the answer ruled out
+    await expectOutside(page, OFF_THE_MAP);
 
     // "Hide on the map" takes the shading away, not the answer
     await tab(page, 'questions');
@@ -201,6 +211,7 @@ test('an answer can be changed, hidden on the map and deleted – deleting asks 
     await expectCandidates(page, ['Mitte']);
     await tab(page, 'map');
     await expectClear(page, NORTH_WEST);
+    await expectOutside(page, OFF_THE_MAP);
     await tab(page, 'questions');
     await detail.getByRole('button', { name: 'Show on the map' }).click();
     await expect(logRows(page)).not.toContainText('hidden');
@@ -238,11 +249,13 @@ test('an answer can be changed, hidden on the map and deleted – deleting asks 
     await expectClear(page, NORTH_WEST);
 });
 
-test('an answered question leaves the line it cut the map with, and nothing else – "Go to it" shows where it was asked from', async ({
+test('an answered question leaves the line it cut the map with, and nothing else – "Go to it" brings up what it was and where it was asked from', async ({
     browser,
 }) => {
     const RADAR = '#58a6ff';
     const page = await startNetworkGame(browser);
+    // (two taps in a row are two taps here, not a double tap that zooms)
+    await page.evaluate(() => void map.doubleClickZoom.disable());
     // Asked from a place beside the lines, where nothing else is painted
     await pin(page, NEAR_MITTE);
     await ask(page, 'radar:3');
@@ -272,7 +285,7 @@ test('an answered question leaves the line it cut the map with, and nothing else
     for (const offset of marks) await expectPixel(page, 'topCanvas', NEAR_MITTE, null, offset);
 
     // "Go to it" picks the question out: its number where it was asked from,
-    // and its line stands out from the others
+    // its line stands out from the others, and a popup says what it was
     await tab(page, 'questions');
     await logRows(page).click();
     const goTo = page.locator('#qLog .log-detail').getByRole('button', { name: 'Go to it' });
@@ -283,27 +296,79 @@ test('an answered question leaves the line it cut the map with, and nothing else
         await expectPixel(page, 'topCanvas', NEAR_MITTE, RADAR, offset);
     }
     await expect.poll(() => lineAt(edge)).toBe('bold');
+    await expect(popup(page).locator('.popup-name')).toHaveText(
+        /^\s*1\s*📡 Radar: 3 mi \(4.83 km\)\s*$/,
+    );
+    await expect(popup(page)).toContainText('Are you within 3 mi (4.83 km) of me?');
+    await expect(popup(page).locator('.popup-verdict')).toHaveText('Answer: No');
+    await expect(popup(page)).toContainText(/ruled out \d/);
+    await expect(popup(page)).toContainText('Asked from');
+    await expect(popup(page).locator('.popup-coords')).toContainText('52.51000, 13.42000');
+    await popup(page).getByRole('button', { name: 'Copy' }).click();
+    expect(await clipboard(page)).toBe('52.51000, 13.42000');
+    // (the popup points at the spot the question was asked from)
+    expect(await page.evaluate(() => qPopup.getLatLng())).toEqual({ lat: 52.51, lng: 13.42 });
     await tab(page, 'questions');
     await expect(goTo).toHaveClass(/active/);
     await tab(page, 'map');
-    await expectPixel(page, 'topCanvas', NEAR_MITTE, RADAR, { dx: 7 });
+    await expect(popup(page)).toBeVisible();
 
-    // A tap on the map lets go of it
-    await tapMap(page, [52.52, 13.44]);
+    // The popup is in the way of what it is about. A first tap beside it puts
+    // it away – the marks stay …
+    const beside = [52.49, 13.45];
+    await tapMap(page, beside);
+    await expect(popup(page)).toHaveCount(0);
+    for (const offset of marks.slice(1)) {
+        await expectPixel(page, 'topCanvas', NEAR_MITTE, RADAR, offset);
+    }
+    await expect.poll(() => lineAt(edge)).toBe('bold');
+    expect(await page.evaluate(() => qRecord(qMarked)?.k)).toBe('radar:3');
+    // … a second one lets go of the question
+    await tapMap(page, beside);
     for (const offset of marks) await expectPixel(page, 'topCanvas', NEAR_MITTE, null, offset);
     await expect.poll(() => lineAt(edge)).toBe('plain');
     await expectShaded(page, NEAR_MITTE);
     await tab(page, 'questions');
     await expect(goTo).not.toHaveClass(/active/);
 
-    // … and so does putting the next question together
+    // A station that is tapped takes the popup's place; the tap after it is
+    // the question's second
     await goTo.click();
-    await expectPixel(page, 'topCanvas', NEAR_MITTE, RADAR, { dx: 7 });
+    await expect(popup(page)).toContainText('Answer: No');
+    await tapMap(page, STATIONS.Mitte);
+    await expect(popup(page)).toHaveCount(1); // (the one before fades out)
+    await expect(popup(page)).toContainText('Mitte');
+    await expect(popup(page)).not.toContainText('Answer: No');
+    expect(await page.evaluate(() => qRecord(qMarked)?.k)).toBe('radar:3');
+    await tapMap(page, beside);
+    await expect(popup(page)).toHaveCount(0);
+    expect(await page.evaluate(() => qMarked)).toBe(null);
+
+    // The answer is changed while the popup is open: it says so
+    await tab(page, 'questions');
+    await goTo.click();
+    await tab(page, 'questions');
+    await page.locator('#qLog .log-detail .answers [data-a="yes"]').click();
+    await tab(page, 'map');
+    await expect(popup(page).locator('.popup-verdict')).toHaveText('Answer: Yes');
+
+    // Putting the next question together lets go of it, popup and all
     await compose(page, 'radar:1');
+    await expect(popup(page)).toHaveCount(0);
     await hud(page).locator('[data-act="q-cancel"]').click();
     await overview(page);
     for (const offset of marks) await expectPixel(page, 'topCanvas', NEAR_MITTE, null, offset);
     expect(await page.evaluate(() => qMarked)).toBe(null);
+
+    // … and so does deleting it
+    await tab(page, 'questions');
+    await goTo.click();
+    await expect(popup(page)).toBeVisible();
+    await tab(page, 'questions');
+    await page.locator('#qLog .log-detail').getByRole('button', { name: 'Delete' }).click();
+    await dialog(page).getByRole('button', { name: 'Remove' }).click();
+    await expect(logRows(page)).toHaveCount(0);
+    await expect(popup(page)).toHaveCount(0);
 });
 
 // ══ The kinds of questions ════════════════════════════════════════════════════
@@ -532,7 +597,7 @@ test('thermometer: the seekers start, travel, and ask on arrival', async ({ brow
     await card.locator('[data-act="q-arrive"]').click();
     await expect(status(page)).toHaveText('Question copied – send it to the hider.');
     expect(await clipboard(page)).toBe(
-        "I've just travelled at least ½ mi (805 m). Am I hotter or colder?\n52.5, 13.4 → 52.5, 13.42",
+        "I've just travelled at least ½ mi (805 m). Am I hotter or colder?\n52.50000, 13.40000 → 52.50000, 13.42000",
     );
     await expect(card.locator('.timer')).toHaveText(/^4:5\d$/);
     await expect(card.locator('.answers [data-a]')).toHaveText(['Hotter', 'Colder']);
@@ -560,10 +625,23 @@ test('thermometer: the seekers start, travel, and ask on arrival', async ({ brow
     await tab(page, 'questions');
     await logRows(page).click();
     await page.locator('#qLog .log-detail').getByRole('button', { name: 'Go to it' }).click();
+    // … and its popup says where it started and where it ended
+    await expect(popup(page)).toContainText('Answer: Hotter');
+    await expect(popup(page)).toContainText('Started at');
+    await expect(popup(page)).toContainText('Arrived at');
+    await expect(popup(page).locator('.popup-coords')).toHaveText([
+        /52\.50000, 13\.40000/,
+        /52\.50000, 13\.42000/,
+    ]);
     await closeUp();
     await expectPixel(page, 'topCanvas', HALFWAY, THERMO);
     await expectPixel(page, 'topCanvas', END, THERMO, { dx: 7 });
-    await tapMap(page, [52.506, 13.41]);
+    // (the first tap puts the popup away, the second the way)
+    await page.evaluate(() => void map.doubleClickZoom.disable());
+    await tapMap(page, [52.494, 13.41]);
+    await expect(popup(page)).toHaveCount(0);
+    await expectPixel(page, 'topCanvas', HALFWAY, THERMO);
+    await tapMap(page, [52.494, 13.41]);
     await expectPixel(page, 'topCanvas', HALFWAY, null);
     await expectPixel(page, 'topCanvas', END, null, { dx: 7 });
 
@@ -603,9 +681,11 @@ test('tentacles: the places within reach are the answers', async ({ browser }) =
     await expect(card.locator('.timer')).toBeVisible();
     // the hider gets the list to choose from
     const sent = await clipboard(page);
-    expect(sent.split('\n')).toHaveLength(2);
+    expect(sent.split('\n')).toHaveLength(3);
     expect(sent).toContain('1 mi (1.61 km)');
     expect(sent.split('\n')[1]).toBe('Kino Nord · Kino Süd');
+    // … and where the seekers stand, to measure from
+    expect(sent.split('\n')[2]).toBe('52.50000, 13.40000');
     await expect(card.locator('.answers .answer')).toHaveText([
         /Kino Nord/,
         /Kino Süd/,
@@ -1123,33 +1203,4 @@ test('on a wide screen the pages are a column beside the map', async ({ browser 
     await answer(page, 'yes');
     await expect(page.locator('#stSummary')).toHaveText(/^\s*1\s*of 9 stations still possible\s*$/);
     expect(await overflow(page)).toEqual({ page: 0, sheet: 0 });
-});
-
-test('the game speaks German, too', async ({ browser }) => {
-    const page = await startNetworkGame(browser);
-    await pin(page, STATIONS.Mitte, 'Mitte');
-    await tab(page, 'more');
-    // (the page starts over in the other language)
-    await Promise.all([page.waitForEvent('load'), page.click('#langPicker [data-lang="de"]')]);
-    await ready(page);
-    await expect.poll(() => page.evaluate(() => stationList.length)).toBe(9);
-    await pin(page, STATIONS.Mitte, 'Mitte');
-    await expect(hud(page).getByRole('button', { name: 'Frage stellen' })).toBeVisible();
-
-    await compose(page, 'radar:3');
-    const card = hud(page).locator('.hud-card');
-    await expect(card.locator('.hud-sentence')).toHaveText(
-        'Bist du innerhalb von 3 mi (4.83 km) um mich?',
-    );
-    await card.getByRole('button', { name: 'Fragen', exact: true }).click();
-    await expect(card.locator('.answers [data-a]')).toHaveText([/Ja/, /Nein/]);
-    await answer(page, 'yes');
-    await expect(status(page)).toHaveText('8 Stationen ausgeschlossen · 1 übrig');
-
-    await ask(page, 'matching:museum');
-    expect(await clipboard(page)).toContain('Mein nächster Ort: Museum Ost');
-    // … and stays German after a reload
-    await reload(page);
-    await expect(hud(page).locator('.hud-title')).toContainText('Museum');
-    await expect(hud(page).locator('.hud-label')).toHaveText('Die Antwort:');
 });

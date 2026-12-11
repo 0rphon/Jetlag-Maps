@@ -9,9 +9,10 @@
 //
 // The password is for the seekers. Without it, play mode is the lobby: it
 // shows the map the game is played on – play area, lines, stations, the size
-// of the game, but none of the questions and answers – so the hiders can
-// check that their station lies inside the play area and see how big its
-// hiding zone is. From there a game is joined, started or reset.
+// of the game, the places the players corrected, but none of the questions
+// and answers – so the hiders can check that their station lies inside the
+// play area, see how big its hiding zone is, and look up what they need for
+// their answers (hider.js). From there a game is joined, started or reset.
 
 let gameInfo = null; // { id, name } of the game this device has joined
 let serverGame = null; // the game running on the server, joined or not
@@ -59,7 +60,7 @@ async function enterLobby() {
             const r = await apiFetch('game/map', { timeoutMs: 20000 });
             if (r.status === 200) {
                 shown = { id: r.data.id, version: r.data.mapVersion };
-                target = setupOnly(r.data.map);
+                target = publicOnly(r.data.map);
             }
         } catch (_) {
             /* unreachable – gameWatchStatus() tries again */
@@ -68,6 +69,8 @@ async function enterLobby() {
 
     await withStateLock(async () => {
         if (appMode !== 'play' || inGame()) return; // joined meanwhile
+        // another game than the one that was shown: nothing of the old one stays
+        if (lobbyMap?.id !== shown?.id) clearScratch();
         lobbyMap = shown;
         renderGamePanel();
         const hasView = restoreView();
@@ -92,6 +95,8 @@ async function gameEnter() {
     if (appMode !== 'play') return false;
 
     await withStateLock(async () => {
+        // (what this device had on the map as a hider is not the seekers')
+        clearScratch();
         gameInfo = { id: r.data.id, name: r.data.name };
         lobbyMap = null;
         serverGame = { ...(serverGame ?? {}), id: r.data.id, name: r.data.name };

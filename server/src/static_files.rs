@@ -267,7 +267,7 @@ mod tests {
         let html = concat!(
             "<link rel=\"stylesheet\" href=\"https://unpkg.com/leaflet@1.9.4/dist/leaflet.css\" />\n",
             "<link\n  rel=\"stylesheet\"\n  href=\"style.css\"\n/>\n",
-            "<script src=\"langs/de.js\"></script>\n",
+            "<script src=\"langs/en.js\"></script>\n",
             "<script>const src = \"inline.js\"; x.dataset.src=\"data.js\";</script>\n",
             "<a href=\"docs/readme.html\">read</a><img src=\"icon.png\" data-src=\"lazy.js\" />\n",
             "<script src=\"//cdn.example/x.js\"></script><script src=\"/abs.js\"></script>\n",
@@ -276,7 +276,7 @@ mod tests {
             "<script defer src=\"js/map.js\"></script>",
         );
         let found: Vec<&str> = local_assets(html).into_iter().map(|(_, url)| url).collect();
-        assert_eq!(found, ["style.css", "langs/de.js", "js/map.js"]);
+        assert_eq!(found, ["style.css", "langs/en.js", "js/map.js"]);
         for (at, url) in local_assets(html) {
             assert_eq!(&html[at..at + url.len()], url);
         }
@@ -307,7 +307,7 @@ mod tests {
             "/",
             "/index.html",
             "/js/map.js",
-            "/langs/de.js",
+            "/langs/en.js",
             "/a.b/c.d.e",
             "/file%20name.txt",
         ] {

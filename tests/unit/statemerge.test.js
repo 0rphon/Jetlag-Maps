@@ -6,6 +6,7 @@ const {
     STATE_LISTS,
     normaliseState,
     setupOnly,
+    publicOnly,
     withSetupOf,
     withNewRound,
     stateIsEmpty,
@@ -209,6 +210,36 @@ test('setupOnly keeps the map and drops everything of a game', () => {
         assert.deepEqual(setup[key], []);
     // the original is untouched
     assert.equal(full.q.length, 1);
+});
+
+test('publicOnly: what a hider may see of a game – its map and the corrected places', () => {
+    const added = '{"at":[52.5,13.4],"id":"p1","kind":"museum","name":"X","u":1}';
+    const full = S({
+        city: 'Berlin',
+        size: 'L',
+        gz: ['o:R62422'],
+        route: ['U2'],
+        adm: ['1=4'],
+        q: [q('a', 1)],
+        out: ['52.5,13.4'],
+        ban: ['radar:3'],
+        rd: ['{"id":"round","u":1,"t0":5}'],
+        px: ['museum:n1'],
+        pa: [added],
+        res: ['{"id":"r1","u":1,"hider":"Ada","secs":3600}'],
+    });
+    const shown = publicOnly(full);
+    assert.equal(shown.city, 'Berlin');
+    assert.equal(shown.size, 'L');
+    assert.deepEqual(shown.gz, ['o:R62422']);
+    assert.deepEqual(shown.route, ['U2']);
+    assert.deepEqual(shown.adm, ['1=4']);
+    assert.deepEqual(shown.px, ['museum:n1']);
+    assert.deepEqual(shown.pa, [added]);
+    for (const key of ['q', 'out', 'ban', 'rd', 'res']) assert.deepEqual(shown[key], []);
+    assert.equal(full.q.length, 1);
+    // what the server sends is that already; a map without corrections has none
+    assert.deepEqual(publicOnly({ city: 'Bonn', route: ['16'] }).px, []);
 });
 
 test('withSetupOf: another map under the questions of a running game', () => {

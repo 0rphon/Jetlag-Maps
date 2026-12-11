@@ -21,8 +21,12 @@ const Q_COLORS = {
     tentacles: '#a371f7',
     photos: '#8b949e',
 };
+// What the answers have ruled out is shaded, and what lies outside the play
+// area a little darker than that: the edge of the map stays visible under
+// everything that is ruled out
 const QP_SHADE = '#0d1117';
 const QP_SHADE_ALPHA = 0.55;
+const QP_SHADE_OUTSIDE_ALPHA = 0.7;
 const QP_PLACE_COLOR = '#1f9aa8';
 const QP_PIN_COLOR = '#f85149';
 // Up to this many circles are drawn as true circles on the globe; more than
@@ -261,9 +265,17 @@ function qpMaskShape(mask, view, shape, ctx) {
 
 function qpShade(ctx, view) {
     const answered = qpAnswered();
-    if (!gameZoneActive() && !answered.length) return;
+    const zone = gameZoneActive();
+    if (!zone && !answered.length) return;
     const mask = qpCanvasLike(ctx, 'mask', view);
     gzMaskOutside(mask, view);
+    if (zone) {
+        // The outside is laid on twice: here by as much as it is darker, and
+        // below together with everything that is ruled out. (Two layers of
+        // one colour are one layer of that colour: 1 − (1 − a)(1 − b).)
+        ctx.globalAlpha = (QP_SHADE_OUTSIDE_ALPHA - QP_SHADE_ALPHA) / (1 - QP_SHADE_ALPHA);
+        ctx.drawImage(mask.canvas, 0, 0, view.width, view.height);
+    }
     for (const { shape } of answered) qpMaskShape(mask, view, shape, ctx);
     ctx.globalAlpha = QP_SHADE_ALPHA;
     ctx.drawImage(mask.canvas, 0, 0, view.width, view.height);
@@ -448,14 +460,18 @@ function qpTop(ctx, view) {
     }
 
     qpPaintPlaces(ctx, view);
+    if (viewingGameMap()) hiderPaint(ctx, view);
     if (!inGame()) return;
 
     // An answered question is on the map as the line it cut the map with and
     // nothing else. Where it was asked from is shown for one at a time: the
     // one picked out with "Go to it" (qui.js).
     const marked = qMarked ? qRecord(qMarked) : null;
-    if (marked?.a && !marked.off && marked.at) {
+    if (marked?.a && marked.at) {
         const color = Q_COLORS[qDef(marked.k).cat];
+        // … with the place the seekers' own side was measured to
+        const site = qeSeekerRef(marked, qWorld()).site;
+        if (site) qpPaintLink(ctx, view, marked.at, [site.lat, site.lng], color, [3, 5]);
         if (marked.from) qpPaintLink(ctx, view, marked.from, marked.at, color);
         if (marked.from) qpPaintSpot(ctx, view, marked.from, color);
         qpPaintBadge(

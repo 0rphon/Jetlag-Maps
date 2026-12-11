@@ -28,6 +28,7 @@ const {
     createMap,
     savedMaps,
     savedMap,
+    NETWORK_MAP,
     startGame,
     pin,
     ask,
@@ -35,7 +36,7 @@ const {
     expectCandidates,
     pixel,
     expectPixel,
-    expectShaded,
+    expectOutside,
     expectClear,
     expectDot,
     expectOutline,
@@ -116,6 +117,42 @@ test('an empty server opens in the map maker; a line gets one dot per station; t
     await expectStopDots(page, 29);
     await expect(page.locator('#mapStatus')).toHaveText('New map – not saved yet');
     expect(stack.mock.routeCalls('U2')).toBe(1);
+});
+
+test('the map styles are those that work without a key; a style this device remembers that is gone falls back', async ({
+    browser,
+}) => {
+    const tiles = (page) => page.evaluate(() => currentTileLayer._url);
+    const page = await open(browser, {
+        init: () => {
+            if (sessionStorage.getItem('test.style')) return;
+            sessionStorage.setItem('test.style', '1');
+            localStorage.setItem('hs.style', 'dark'); // was a style once
+        },
+    });
+    await tab(page, 'more');
+    const select = page.locator('#styleSelect');
+    await expect(select.locator('option')).toHaveText(['OpenStreetMap', 'Satellite', 'ÖPNV']);
+    // every style of the list is one the app has, and the other way round
+    expect(
+        await select.locator('option').evaluateAll((options) => options.map((o) => o.value)),
+    ).toEqual(await page.evaluate(() => Object.keys(TILE_LAYERS)));
+    expect(await page.evaluate(() => Object.values(TILE_LAYERS).map((l) => l.url))).not.toContain(
+        expect.stringContaining('cartocdn'),
+    );
+
+    // The style that is gone: the standard one, and the device forgets it
+    await expect(select).toHaveValue('osm');
+    expect(await tiles(page)).toContain('tile.openstreetmap.org');
+    expect(await page.evaluate(() => localStorage.getItem('hs.style'))).toBeNull();
+
+    // A style that is there is kept
+    await select.selectOption('satellite');
+    expect(await tiles(page)).toContain('arcgisonline');
+    await reload(page);
+    await tab(page, 'more');
+    await expect(select).toHaveValue('satellite');
+    expect(await tiles(page)).toContain('arcgisonline');
 });
 
 test('station dots can be hidden and shown; removing the line removes them', async ({
@@ -309,6 +346,61 @@ test('a line that fails while a saved map is opened is retried, never dropped', 
 });
 
 // ══ What a map says about the game ════════════════════════════════════════════
+test('the size of game that suits the map is marked in the picker, by its play area and its stations', async ({
+    browser,
+}) => {
+    await createMap('Netz', NETWORK_MAP);
+    const page = await open(browser, { mode: 'maker' });
+    await tab(page, 'setup');
+    const marked = () =>
+        page
+            .locator('#sizePicker button.suggested')
+            .evaluateAll((buttons) => buttons.map((b) => b.dataset.size));
+    const hint = page.locator('#sizeSuggest');
+
+    // Nothing to go by yet: no play area, no lines
+    expect(await marked()).toEqual([]);
+    await expect(hint).toBeHidden();
+
+    // The network of the tests: all of Berlin's box (1,664 km²) would be a
+    // medium game, its nine stations a small one – so far down in "small"
+    // that small it is
+    await pickMap(page, 'Netz');
+    await expect.poll(marked).toEqual(['S']);
+    await expect(hint).toContainText('★ Suggested for this map: Small');
+    await expect(hint).toContainText('1,664 km² (642 sq mi) would be Medium');
+    await expect(hint).toContainText('9 stations would be Small');
+    await expect(hint).toContainText('Rule of thumb');
+    // It is a mark, not a choice: the game is as big as it was made
+    await expect(page.locator('#sizePicker [data-size="M"]')).toHaveClass(/active/);
+    await expect(page.locator('#sizePicker [data-size="M"]')).not.toHaveClass(/suggested/);
+    expect((await state(page)).size).toBe('M');
+    await page.click('#sizePicker [data-size="S"]');
+    await expect(page.locator('#sizePicker [data-size="S"]')).toHaveClass(
+        /active.*suggested|suggested.*active/,
+    );
+    expect(await marked()).toEqual(['S']);
+
+    // Without its lines the map has only its size to go by
+    await page.getByRole('button', { name: 'Remove all lines' }).click();
+    await expect.poll(marked).toEqual(['M']);
+    await expect(hint).toContainText('Suggested for this map: Medium – 1,664 km² (642 sq mi).');
+    await expect(hint).not.toContainText('would be');
+    // … a small area is a small game
+    await page.getByRole('button', { name: 'Remove all areas' }).click();
+    await expect.poll(marked).toEqual([]);
+    await expect(hint).toBeHidden();
+    await page.evaluate(() => void gzAddCircle(52.5, 13.4, 3, 'Kiez'));
+    await expect.poll(marked).toEqual(['S']);
+    await expect(hint).toContainText('Suggested for this map: Small – 28 km² (11 sq mi).');
+    // … and with lines but no play area, the stations say it
+    await page.getByRole('button', { name: 'Remove all areas' }).click();
+    await addLine(page, 'U2');
+    await expect.poll(marked).toEqual(['S']);
+    await expect(hint).toContainText('Suggested for this map: Small – 29 stations.');
+    expect((await state(page)).size).toBe('S');
+});
+
 test('the size of the game and its administrative divisions are part of the map', async ({
     browser,
 }) => {
@@ -424,13 +516,12 @@ test('saving a map stores it on the server and fetches its game data; the game t
     }
     expect(asked('["admin_level"="6"]')).toBe(false);
     expect(asked('["admin_level"="2"];', 'way(r)')).toBe(true);
-    // … and the city, in both languages of the app
+    // … and the city, in the language of the app
     const searches = stack.mock.calls.nominatim
         .map((url, i) => ({ url, lang: stack.mock.calls.languages[i] }))
         .filter((l) => l.url.startsWith('/search'));
-    for (const lang of ['de', 'en']) {
-        expect(searches.some((l) => l.lang === lang)).toBe(true);
-    }
+    expect(searches.length).toBeGreaterThan(0);
+    expect([...new Set(searches.map((l) => l.lang))]).toEqual(['en']);
     const job = await page.evaluate(() => ({
         total: prefetchJob.total,
         done: prefetchJob.done,
@@ -654,10 +745,14 @@ test('without the server the app waits and asks to try again', async ({ browser 
 });
 
 // ══ What the map shows ════════════════════════════════════════════════════════
-test('parts of lines and stations outside the play area are grey', async ({ browser }) => {
-    // The line runs 2.6 km from (52.50, 13.40) to the south-east; the play
-    // area is a circle of 0.8 km around its first station
-    await createMap('Kiez', { route: ['U8'], gz: ['c:52.50000,13.40000,0.8,Kiez'] });
+test('a line that leaves the play area is grey from its last station inside, and so are the stations outside', async ({
+    browser,
+}) => {
+    // The line runs 2.6 km from (52.50, 13.40) to the south-east, with a
+    // station every 1.3 km; the play area is a circle of 1.7 km around the
+    // first of them. Two stations are inside – and the line runs on for
+    // another 0.4 km before it crosses the border.
+    await createMap('Kiez', { route: ['U8'], gz: ['c:52.50000,13.40000,1.7,Kiez'] });
     const page = await open(browser, { mode: 'maker' });
     await pickMap(page, 'Kiez');
     await expect(lineEntry(page, 'U8')).toContainText('3 stations');
@@ -668,7 +763,8 @@ test('parts of lines and stations outside the play area are grey', async ({ brow
     const MITTE = [52.49, 13.41];
     const SUED = [52.48, 13.42];
     const NEAR_NORD = [52.4975, 13.4025]; // on the line, 0.3 km from the first station
-    const NEAR_SUED = [52.485, 13.415]; // on the line, between the 2nd and 3rd station
+    const PAST_MITTE = [52.4885, 13.4115]; // … 0.2 km past the second, still inside
+    const NEAR_SUED = [52.485, 13.415]; // … and outside, before the third
     const drawn = () =>
         page.evaluate(() => {
             const item = Object.values(busRouteItems)[0];
@@ -683,7 +779,7 @@ test('parts of lines and stations outside the play area are grey', async ({ brow
                 stops: item.stops.map((s) => [s.lat, s.inside]).sort((a, b) => b[0] - a[0]),
                 // where the coloured part ends and the grey part goes on
                 cutMetres: inside[0] && map.distance([52.5, 13.4], inside[0][1]),
-                joined: !!outside[0] && inside[0][1].equals(outside[0][0]),
+                joined: !!inside[0] && !!outside[0] && inside[0][1].equals(outside[0][0]),
             };
         });
 
@@ -691,15 +787,26 @@ test('parts of lines and stations outside the play area are grey', async ({ brow
     expect(d.parts).toEqual([1, 1]);
     expect(d.stops).toEqual([
         [52.5, true],
-        [52.49, false],
+        [52.49, true],
         [52.48, false],
     ]);
-    // The line changes colour exactly on the border of the play area
-    expect(d.cutMetres).toBeGreaterThan(780);
-    expect(d.cutMetres).toBeLessThan(801);
+    // The line changes colour at its last station inside (1.3 km down the
+    // line), not 0.4 km further on at the border of the play area
+    expect(d.cutMetres).toBeGreaterThan(1295);
+    expect(d.cutMetres).toBeLessThan(1310);
     expect(d.joined).toBe(true);
     // Only what is inside is a station of the game
-    expect(await page.evaluate(() => stationList.map((s) => s.name))).toEqual(['U8 Nord']);
+    expect(await page.evaluate(() => stationList.map((s) => s.name).sort())).toEqual([
+        'U8 Mitte',
+        'U8 Nord',
+    ]);
+    // … and the questions go by the line as far as it is on the map
+    expect(
+        await page.evaluate(() => {
+            const chain = Object.values(busRouteItems)[0].insideChains[0];
+            return Math.round(map.distance(chain[0], chain[chain.length - 1]) / 10) * 10;
+        }),
+    ).toBe(1700);
 
     // … and that is what is on the screen
     await page.evaluate(
@@ -715,10 +822,12 @@ test('parts of lines and stations outside the play area are grey', async ({ brow
     const looks = async (color) => {
         await expectStopDots(page, 3);
         await expectDot(page, NORD, { fill: '#ffffff', ring: color });
-        await expectDot(page, MITTE, { fill: GREY_FILL, ring: GREY });
+        await expectDot(page, MITTE, { fill: '#ffffff', ring: color });
         await expectDot(page, SUED, { fill: GREY_FILL, ring: GREY });
         await expectPixel(page, 'baseCanvas', NEAR_NORD, [color, 0.85]);
-        // grey, on the shading of everything outside the play area
+        // grey after the last station, before the border …
+        await expectPixel(page, 'baseCanvas', PAST_MITTE, [GREY, 0.75]);
+        // … and beyond it, on the shading of everything outside the play area
         const px = await pixel(page, 'baseCanvas', NEAR_SUED);
         expect(px[3]).toBeGreaterThan(200);
         expect(Math.max(...px.slice(0, 3)) - Math.min(...px.slice(0, 3))).toBeLessThan(40);
@@ -743,6 +852,18 @@ test('parts of lines and stations outside the play area are grey', async ({ brow
     await expectPixel(page, 'baseCanvas', NEAR_SUED, [d.color, 0.85]);
     await expect.poll(() => page.evaluate(() => stationList.length)).toBe(3);
 
+    // A play area with only the first station of the line in it: there is
+    // no stretch between two stations of the game, the line is grey from its
+    // start. The station is still one of the game.
+    await page.evaluate(() => void gzAddCircle(52.5, 13.4, 0.8, 'Klein'));
+    await expect.poll(async () => (await drawn()).parts).toEqual([0, 1]);
+    await expectDot(page, NORD, { fill: '#ffffff', ring: d.color });
+    await expectDot(page, MITTE, { fill: GREY_FILL, ring: GREY });
+    await expectPixel(page, 'baseCanvas', NEAR_NORD, [GREY, 0.75]);
+    expect(await page.evaluate(() => stationList.map((s) => s.name))).toEqual(['U8 Nord']);
+    await page.locator('#gzList [data-act="remove"]').click();
+    await expect.poll(async () => (await drawn()).parts).toEqual([1, 0]);
+
     // … and an area that holds the whole line leaves it coloured
     await page.fill('#gzInput', 'Berlin');
     await page.press('#gzInput', 'Enter');
@@ -754,8 +875,10 @@ test('parts of lines and stations outside the play area are grey', async ({ brow
     await startGame(page, 'Grau', 'pw');
     await expect.poll(async () => (await drawn()).parts).toEqual([1, 1]);
     d = await drawn();
-    expect(d.stops.map(([, inside]) => inside)).toEqual([true, false, false]);
-    await expect(page.locator('#chipStations')).toHaveText('🚉 1 / 1');
+    expect(d.stops.map(([, inside]) => inside)).toEqual([true, true, false]);
+    expect(d.cutMetres).toBeGreaterThan(1295);
+    expect(d.cutMetres).toBeLessThan(1310);
+    await expect(page.locator('#chipStations')).toHaveText('🚉 2 / 2');
 });
 
 test('lines, stations and the play area stay in place while the map is zoomed, dragged and resized', async ({
@@ -774,9 +897,10 @@ test('lines, stations and the play area stay in place while the map is zoomed, d
     const inPlace = async () => {
         await expectDot(page, [52.5, 13.4], { fill: '#ffffff', ring: color });
         await expectDot(page, [52.49, 13.41], { fill: '#d0d7de', ring: '#8b949e' });
-        await expectPixel(page, 'baseCanvas', [52.4975, 13.4025], [color, 0.85]); // the line
+        // the line – grey from its only station in the area
+        await expectPixel(page, 'baseCanvas', [52.4975, 13.4025], ['#8b949e', 0.75]);
         await expectClear(page, [52.503, 13.395]); // in the area
-        await expectShaded(page, [52.4925, 13.395]);
+        await expectOutside(page, [52.4925, 13.395]);
         await expectOutline(page, [52.5, 13.39]);
         await expectOutline(page, [52.495, 13.4]);
     };
@@ -826,10 +950,13 @@ test('lines, stations and the play area stay in place while the map is zoomed, d
     await page.mouse.move(hold.x - 400, hold.y - 60, { steps: 20 });
     const lngNow = await centre();
     expect(lngNow).toBeGreaterThan(lngBefore + 0.01);
-    await expectShaded(page, [52.4975, lngNow + 0.01]);
+    await expectOutside(page, [52.4975, lngNow + 0.01]);
     await page.mouse.up();
     await page.waitForTimeout(400);
-    await expectShaded(page, await page.evaluate(() => [map.getCenter().lat, map.getCenter().lng]));
+    await expectOutside(
+        page,
+        await page.evaluate(() => [map.getCenter().lat, map.getCenter().lng]),
+    );
 
     // A window of another size
     await moved('start');
@@ -869,7 +996,7 @@ test('everything outside the play area is shaded; areas that overlap add up', as
     const EAST_ONLY = [52.5, 13.415];
     const NEITHER = [52.51, 13.405];
     for (const allowed of [WEST_ONLY, BOTH, EAST_ONLY]) await expectClear(page, allowed);
-    await expectShaded(page, NEITHER);
+    await expectOutside(page, NEITHER);
     await expectOutline(page, [52.5, 13.39]);
     // … which is also what the questions go by
     expect(
@@ -882,10 +1009,10 @@ test('everything outside the play area is shaded; areas that overlap add up', as
     // One area less: what only it allowed is out
     await page.locator('#gzList .item').first().locator('[data-act="remove"]').click();
     await expect(page.locator('#gzList .item')).toHaveCount(1);
-    await expectShaded(page, WEST_ONLY);
+    await expectOutside(page, WEST_ONLY);
     await expectClear(page, BOTH);
     await expectClear(page, EAST_ONLY);
-    await expectShaded(page, NEITHER);
+    await expectOutside(page, NEITHER);
 
     // No play area: nothing is shaded
     await page.locator('#gzList [data-act="remove"]').click();

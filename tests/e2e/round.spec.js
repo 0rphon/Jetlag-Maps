@@ -15,7 +15,10 @@ const {
     state,
     status,
     records,
+    createMap,
+    NETWORK_MAP,
     STATIONS,
+    startGame,
     joinGame,
     startNetworkGame,
     synced,
@@ -36,6 +39,88 @@ const round = (page) => page.locator('#roundCard');
 const cards = (page) => page.locator('#cardsCard');
 const pickRow = (page, key) => page.locator(`#qPickList [data-key="${key}"]`);
 const MIN = 60000;
+
+// ══ The pin ═══════════════════════════════════════════════════════════════════
+test('the pin that says where the seekers are does not outlive its round or its game', async ({
+    browser,
+}) => {
+    const a = await startNetworkGame(browser);
+    await createMap('Anderswo', { ...NETWORK_MAP, route: ['T1'] }); // for the next game
+    await synced(a);
+    const b = await open(browser, { wait: 'gate', phone: true });
+    await joinGame(b, 'pw');
+    await ready(b);
+    const where = (page) => page.evaluate(() => qPosition()?.src ?? null);
+    const pinned = (page) => page.evaluate(() => [qPin !== null, qPinPicking]);
+
+    // Both phones of the seekers have their pin, and a question was asked
+    await pin(a, STATIONS.Mitte, 'Mitte');
+    await pin(b, STATIONS.Zoo, 'Zoo');
+    await ask(a, 'radar:3');
+    await answer(a, 'no');
+    await synced(a);
+    await expect.poll(async () => (await state(b)).q.length).toBe(1);
+    expect(await where(a)).toBe('pin');
+    expect(await where(b)).toBe('pin');
+
+    // A new round: it is asked from where the seekers are then, not from
+    // where they stood in the last one
+    await tab(a, 'game');
+    await round(a).getByRole('button', { name: 'Seeking starts now' }).click();
+    await round(a).getByRole('button', { name: 'New round …' }).click();
+    await dialog(a).getByRole('button', { name: 'New round' }).click();
+    await expect(status(a)).toHaveText('New round');
+    expect(await where(a)).toBeNull();
+    await a.evaluate(() => qAskOpen());
+    await expect(a.locator('#qWhere')).not.toContainText('From the pin');
+    await expect(a.locator('#qWhere [data-act="q-pin"]')).toHaveText('Set a pin');
+    // … on the other phone too, once it has heard of the new round
+    await expect.poll(() => where(b)).toBeNull();
+
+    // A pin set while waiting for a tap is given up as well
+    await pin(a, STATIONS.Ostbahnhof, 'Ostbahnhof');
+    await a.evaluate(() => qPinPick());
+    expect(await pinned(a)).toEqual([true, true]);
+
+    // The game is over: the next one – on another map – starts without it
+    await pin(b, STATIONS.Zoo, 'Zoo');
+    await tab(a, 'game');
+    await a.getByRole('button', { name: 'End game …' }).click();
+    await dialog(a).locator('input[name="confirm"]').fill('Runde');
+    await dialog(a).getByRole('button', { name: 'I understand, reset this game' }).click();
+    await expect(a.locator('#gamePanel')).toContainText('No game is running');
+    expect(await pinned(a)).toEqual([false, false]);
+    await expect(dialog(b)).toContainText('The game was reset');
+    await dialog(b).getByRole('button', { name: 'OK' }).click();
+    expect(await pinned(b)).toEqual([false, false]);
+
+    await startGame(a, 'Zweite', 'pw2', { map: 'Anderswo' });
+    await expect(chip(a)).toHaveText('🚉 5 / 5');
+    expect(await where(a)).toBeNull();
+    await a.evaluate(() => qAskOpen());
+    await expect(a.locator('#qWhere')).not.toContainText('From the pin');
+
+    // A pin a phone set while it was only looking at the map of the game (the
+    // hider's page has one) is not the seekers' pin once it joins
+    await b.evaluate(() => void gameWatchStatus()); // (it looks every 20 seconds)
+    await expect(dialog(b)).toContainText('Zweite'); // the new game asks for its password
+    await dialog(b).getByRole('button', { name: 'Just view the map' }).click();
+    await pin(b, STATIONS.Zoo, 'Zoo');
+    expect(await pinned(b)).toEqual([true, false]);
+    await tab(b, 'game');
+    await b.getByRole('button', { name: 'Join as seeker …' }).click();
+    await joinGame(b, 'pw2');
+    await b.waitForFunction(() => inGame());
+    await ready(b);
+    expect(await pinned(b)).toEqual([false, false]);
+
+    // Leaving the game takes the pin along, too
+    await pin(b, STATIONS.Zoo, 'Zoo');
+    await tab(b, 'game');
+    await b.getByRole('button', { name: 'Leave' }).click();
+    await expect(b.locator('#gamePanel')).toContainText('is running');
+    expect(await pinned(b)).toEqual([false, false]);
+});
 
 // ══ The clock ═════════════════════════════════════════════════════════════════
 test('the clock of a round: hiding period, seeking, late answers, a pause, found – and the result', async ({

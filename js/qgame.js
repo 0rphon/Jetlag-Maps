@@ -48,6 +48,7 @@ function qSerialise() {
 // target: a normalised state. Plain data – it is simply taken over.
 function qApplyState(target) {
     const placesBefore = JSON.stringify([[...qPlaceOff].sort(), qPlaceAdded]);
+    const roundBefore = qRecords.length > 0 || !!qRoundRec;
 
     gameSize = target.size;
     adminExplicit = qParseAdminSpec(target.adm);
@@ -63,6 +64,9 @@ function qApplyState(target) {
         Q_PLACE_KEYS.forEach(qDataPlacesChanged);
     }
     qDraftDropIfStale();
+    // A new round was started on another phone: the pin of the last one goes
+    // here as it did there (round.js)
+    if (roundBefore && !qRecords.length && !qRoundRec) qPinClear();
     qWorldChanged();
     sizeRender();
     divisionsRender();
@@ -242,6 +246,7 @@ function qWorldChanged() {
 function qLinesChanged() {
     _qTransit = null;
     qWorldChanged();
+    sizeRender(); // which size suits the map goes by its stations
 }
 
 function qRecomputeSoon() {
@@ -282,6 +287,7 @@ function qRecompute() {
     placesRender();
     divisionsRender();
     roundRender();
+    hiderRender();
 }
 
 // The stations that are still possible
@@ -314,9 +320,41 @@ function sizeFactsText() {
     );
 }
 
+// The size that suits the map as it is now, by the rule of thumb of the
+// rulebook (questions.js) – marked in the picker, never chosen for anybody
+function sizeSuggestion() {
+    const areaKm2 = gzAreaKm2();
+    const stations = stationList.length;
+    return { areaKm2, stations, ...qSuggestSize(areaKm2, stations) };
+}
+
+function sizeSuggestionText(hint) {
+    if (!hint.size) return '';
+    const whole = (n) => Math.round(n).toLocaleString();
+    const area =
+        hint.byArea &&
+        tf(
+            'size_suggest_area',
+            hint.areaKm2 < 10 ? hint.areaKm2.toFixed(1) : whole(hint.areaKm2),
+            whole(hint.areaKm2 / Q_SQ_MILE_KM2),
+        );
+    const stations =
+        hint.byStations &&
+        tf(hint.stations === 1 ? 'size_suggest_station' : 'size_suggest_stations', hint.stations);
+    const size = (key) => t('size_' + key);
+    const why =
+        area && stations && hint.byArea !== hint.byStations
+            ? tf('size_suggest_between', area, size(hint.byArea), stations, size(hint.byStations))
+            : [area, stations].filter(Boolean).join(', ');
+    return `${tf('size_suggest', size(hint.size))} – ${why}. ${t('size_guide')}`;
+}
+
 function sizeRender() {
+    const hint = appMode === 'maker' ? sizeSuggestion() : { size: null };
     document.querySelectorAll('#sizePicker button').forEach((b) => {
         b.classList.toggle('active', b.dataset.size === gameSize);
+        b.classList.toggle('suggested', b.dataset.size === hint.size);
     });
     document.getElementById('sizeFacts').textContent = sizeFactsText();
+    document.getElementById('sizeSuggest').textContent = sizeSuggestionText(hint);
 }

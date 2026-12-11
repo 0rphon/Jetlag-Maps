@@ -49,12 +49,16 @@ const MAX_WAIT_SECS: u64 = 30;
 const AUTH_QUEUE_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// The members of a game state that describe its map: the city, the size of
-/// the game, the play area, the transit lines and which administrative levels
-/// the game's divisions stand for. Everything else is what was asked and
-/// answered during the game, and never leaves the state.
-const MAP_KEYS: [&str; 6] = ["v", "city", "size", "gz", "route", "adm"];
-/// The members that tell one map from another.
+/// the game, the play area, the transit lines, which administrative levels
+/// the game's divisions stand for – and the places the players corrected (one
+/// that does not count, one that was missing): the hider answers by the same
+/// map as the seekers. Everything else is what was asked and answered during
+/// the game, and never leaves the state.
+const MAP_KEYS: [&str; 8] = ["v", "city", "size", "gz", "route", "adm", "px", "pa"];
+/// The members that tell one map from another, as they are …
 const MAP_IDENTITY_KEYS: [&str; 5] = ["city", "size", "gz", "route", "adm"];
+/// … and those that are sets: the devices of a game do not agree on the order.
+const MAP_SET_KEYS: [&str; 2] = ["px", "pa"];
 
 /// The map part of a game state.
 fn map_of(state: &Value) -> Value {
@@ -65,11 +69,25 @@ fn map_of(state: &Value) -> Value {
     Value::Object(map)
 }
 
+/// The entries of a list as a set; nothing and an empty list are the same.
+fn as_set(list: Option<&Value>) -> Vec<String> {
+    let mut entries: Vec<String> = list
+        .and_then(Value::as_array)
+        .map(|entries| entries.iter().map(Value::to_string).collect())
+        .unwrap_or_default();
+    entries.sort_unstable();
+    entries.dedup();
+    entries
+}
+
 /// Whether `state` is still played on `map`.
 fn same_map(map: &Value, state: &Value) -> bool {
     MAP_IDENTITY_KEYS
         .iter()
         .all(|&key| map.get(key) == state.get(key))
+        && MAP_SET_KEYS
+            .iter()
+            .all(|&key| as_set(map.get(key)) == as_set(state.get(key)))
 }
 
 /// Exactly what is stored in `game.json`.
@@ -118,10 +136,14 @@ impl GameStore {
                 if !game.state.is_object() || !is_valid_id(&game.id) || game.token.is_empty() {
                     return Err(format!("{} is not a valid game file", path.display()).into());
                 }
-                // Written before the map was kept separately
                 if !game.map.is_object() {
+                    // Written before the map was kept separately
                     game.map = Arc::new(map_of(&game.state));
                     game.map_version = 1;
+                } else if !same_map(&game.map, &game.state) {
+                    // Written before the corrected places were part of it
+                    game.map = Arc::new(map_of(&game.state));
+                    game.map_version += 1;
                 }
                 logln!(
                     "game loaded: id={} name={:?} version={}",
@@ -330,8 +352,9 @@ pub(crate) async fn create(
 }
 
 /// `GET /api/game/map` — no auth on purpose: the hiders have no password, and
-/// they need the map to pick a station inside the play area. It holds no
-/// questions and no answers (see `MAP_KEYS`).
+/// they need the map to pick a station inside the play area and to answer by
+/// the same places as the seekers. It holds no questions and no answers (see
+/// `MAP_KEYS`).
 pub(crate) async fn get_map(State(app): State<Shared>) -> Result<Json<Value>, ApiError> {
     let guard = app.game.current.read().await;
     let game = guard.as_ref().ok_or_else(no_game)?;
@@ -590,7 +613,8 @@ mod tests {
             "v": 1, "city": "Berlin", "size": "M", "adm": ["1=4", "2=9"],
             "gz": ["o:R62422"], "route": ["U2", "S1"],
             "q": ["{\"id\":\"a\"}"], "out": ["52.5,13.4"], "ban": ["radar:3"],
-            "rd": ["{\"id\":\"round\"}"], "px": ["museum:n1"], "pa": [], "res": [],
+            "rd": ["{\"id\":\"round\"}"], "px": ["museum:n1", "zoo:w2"],
+            "pa": ["{\"id\":\"p1\",\"kind\":\"museum\"}"], "res": ["{\"id\":\"r1\"}"],
             "future": true,
         });
         let map = map_of(&state);
@@ -599,36 +623,49 @@ mod tests {
             json!({
                 "v": 1, "city": "Berlin", "size": "M", "adm": ["1=4", "2=9"],
                 "gz": ["o:R62422"], "route": ["U2", "S1"],
+                "px": ["museum:n1", "zoo:w2"], "pa": ["{\"id\":\"p1\",\"kind\":\"museum\"}"],
             })
         );
         assert_eq!(map_of(&json!({ "q": ["x"] })), json!({}));
 
         assert!(same_map(&map, &state));
-        // Questions come and go on the same map …
-        assert!(same_map(
-            &map,
-            &json!({
-                "city": "Berlin", "size": "M", "adm": ["1=4", "2=9"],
-                "gz": ["o:R62422"], "route": ["U2", "S1"], "q": [],
-            })
-        ));
-        // … another city, size, play area, set (or order) of lines or meaning
-        // of the divisions is another map.
         let with = |key: &str, value: Value| {
             let mut other = map.clone();
             other[key] = value;
             other
         };
+        // Questions come and go on the same map, and the corrected places are
+        // the same in any order …
+        assert!(same_map(&map, &with("q", json!([]))));
+        assert!(same_map(
+            &map,
+            &with("px", json!(["zoo:w2", "museum:n1", "zoo:w2"]))
+        ));
+        // … another city, size, play area, set (or order) of lines or meaning
+        // of the divisions is another map, and so is one with other places.
         for other in [
             with("city", json!("Potsdam")),
             with("size", json!("L")),
             with("gz", json!([])),
             with("route", json!(["S1", "U2"])),
             with("adm", json!(["1=4"])),
+            with("px", json!(["museum:n1"])),
+            with("px", json!(["museum:n1", "zoo:w2", "park:r3"])),
+            with("pa", json!([])),
             json!({ "city": "Berlin", "size": "M", "gz": ["o:R62422"], "adm": ["1=4", "2=9"] }),
         ] {
             assert!(!same_map(&map, &other), "{other}");
         }
+        // No corrections at all, written out or not
+        let plain = json!({ "city": "Bonn", "size": "S", "gz": [], "route": [], "adm": [] });
+        assert!(same_map(&plain, &with_lists(&plain)));
+    }
+
+    fn with_lists(map: &Value) -> Value {
+        let mut state = map.clone();
+        state["px"] = json!([]);
+        state["pa"] = json!([]);
+        state
     }
 
     #[tokio::test]

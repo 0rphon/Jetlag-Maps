@@ -29,9 +29,11 @@ map.createPane('topCanvas').style.zIndex = 450;
 // seekers' position, adding a place) registers a handler; the first one that
 // returns true has taken the click. A click on a station arrives here too,
 // exactly at the station, with the station in e.station (busroutes.js).
+// first: asked before the hooks that are there already.
 const _mapClickHooks = [];
-function addMapClickHook(fn) {
-    _mapClickHooks.push(fn);
+function addMapClickHook(fn, { first = false } = {}) {
+    if (first) _mapClickHooks.unshift(fn);
+    else _mapClickHooks.push(fn);
 }
 // True when somebody took the click
 function mapDispatchClick(e) {

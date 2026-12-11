@@ -1,4 +1,4 @@
-const LANG_EN = {
+const LANG = {
     // ── Tabs, modes, general ──────────────────────────────────────────────────
     tab_map: 'Map',
     tab_setup: 'Setup',
@@ -103,6 +103,13 @@ const LANG_EN = {
     size_L: 'Large',
     size_facts:
         'Hiding period {0} min · hiding zone {1} around the station · {2} questions · photos due in {3} min',
+    size_suggest: '★ Suggested for this map: {0}',
+    size_suggest_area: '{0} km² ({1} sq mi)',
+    size_suggest_station: '{0} station',
+    size_suggest_stations: '{0} stations',
+    size_suggest_between: '{0} would be {1}, {2} would be {3}',
+    size_guide:
+        'Rule of thumb: small up to 100 stations or 100 sq mi, medium up to 500 stations or 1,000 sq mi, large beyond that.',
     gz_hint:
         'Add every place that is part of the game. Everything outside is shaded and does not exist for the questions.',
     gz_placeholder: 'e.g. Wahnbek',
@@ -118,7 +125,19 @@ const LANG_EN = {
     gz_not_found: 'Place not found',
     err_no_geojson: 'No outline available',
     status_gz_added: 'Play area: {0} added',
-    status_gz_draw: 'Tap the corners on the map (at least 3), then press “Done”',
+    status_gz_changed: 'Play area: {0} changed',
+    gz_draw_new: 'New area',
+    gz_draw_corner: '{0} corner',
+    gz_draw_corners: '{0} corners',
+    gz_draw_hint_start: 'Tap the map to set the corners of the area – it takes at least 3.',
+    gz_draw_hint:
+        'Tap the map for another corner. Drag a corner to move it, tap it to pick it. The small dots add a corner in between.',
+    gz_draw_hint_picked: 'Corner {0} of {1} is picked – delete it, or tap it again to let go.',
+    btn_gz_cancel: 'Cancel',
+    btn_gz_undo: 'Undo',
+    btn_gz_delete: 'Delete',
+    btn_gz_done: 'Done',
+    btn_gz_edit: 'Change the corners',
     status_gz_draw_cancelled: 'Drawing cancelled',
     status_gz_failed: 'A part of the play area could not be loaded – retry with ↻',
 
@@ -578,6 +597,10 @@ const LANG_EN = {
     btn_q_withdraw: 'Withdraw',
     btn_q_copy: 'Copy',
     btn_q_show: 'Go to it',
+    q_pop_answer: 'Answer: {0}',
+    q_pop_from: 'Asked from',
+    q_pop_start: 'Started at',
+    q_pop_end: 'Arrived at',
     btn_q_hide: 'Hide on the map',
     btn_q_unhide: 'Show on the map',
     btn_q_delete: 'Delete',
@@ -605,6 +628,48 @@ const LANG_EN = {
     status_q_no_effect: 'No station ruled out · {1} left',
     status_random_none: 'No question of this category is left that has not been asked.',
     status_random_pick: 'Randomized: {0}',
+
+    // ── The hider's page ──────────────────────────────────────────────────────
+    tab_hider: 'Hider',
+    sec_hider: 'Where I am',
+    sec_hider_zone: 'My hiding zone',
+    sec_hider_seekers: 'The seekers',
+    sec_hider_places: 'My nearest places',
+    sec_hider_divisions: 'Divisions I am in',
+    sec_hider_lines: 'My distance to borders and lines',
+    status_hider_private:
+        'Worked out on this phone, from the same map data the seekers use. Where you are, your station and what you enter here are not sent to anyone.',
+    status_hider_gps: 'My location (±{0} m)',
+    status_hider_gps_old: 'My last known location ({0} min ago)',
+    status_hider_pin: 'At the pin',
+    status_hider_pin_at: 'At the pin at {0}',
+    status_hider_pin_pick: 'Tap the map – or a station – where you are',
+    status_hider_station_none:
+        'Which station are you hiding at? Tap it on the map (or in Stations) and choose “My station”.',
+    status_hider_station_near: 'the station nearest to you · {0}',
+    btn_hider_station: 'My station',
+    btn_hider_station_off: 'Not my station',
+    btn_hider_show: 'Show',
+    status_hider_zone_size: 'Its hiding zone reaches {0} from the station.',
+    status_hider_zone_in: 'Inside the hiding zone: {0} from the station, the zone reaches {1}',
+    status_hider_zone_out:
+        'Outside the hiding zone: {0} from the station, the zone reaches {1} – {2} too far',
+    status_hider_namelen: '{0} characters',
+    status_hider_seekers_hint:
+        'Radar, Thermometer and Tentacles are about your distance to the seekers. Paste the question they sent – it comes with their coordinates – or tap the map where they are.',
+    status_hider_paste: 'Question or coordinates',
+    btn_hider_paste: 'Paste',
+    status_hider_no_coords: 'There are no coordinates in that.',
+    status_hider_seekers_away: 'From the seekers',
+    status_hider_seekers_start: 'From where they started',
+    status_hider_seekers_end: 'From where they arrived',
+    btn_hider_seekers_tap: 'Tap the map',
+    btn_hider_seekers_move: 'Move',
+    btn_hider_seekers_add: 'Add where they arrived',
+    btn_hider_seekers_clear: 'Clear',
+    status_hider_seekers_pick: 'Tap the map where the seekers are',
+    status_hider_no_division: 'None here',
+    status_hider_load: 'Tap to load',
 
     // ── Places ────────────────────────────────────────────────────────────────
     places_hint:
@@ -634,7 +699,6 @@ const LANG_EN = {
     lbl_map_style: 'Map style',
     lbl_route_stops: 'Show stations',
     lbl_units: 'Distances',
-    lbl_language: 'Language',
     lbl_colors: 'Line colours',
     color_default: 'Default',
     color_colorblind: 'Colour-blind safe',

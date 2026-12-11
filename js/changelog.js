@@ -1,5 +1,21 @@
 const CHANGELOG = [
     {
+        date: '2026-12-11',
+        text: 'Map maker: drawing a play area has its buttons on the map now (Done, Undo, Cancel) instead of in the panel. A corner can be dragged, or tapped and deleted, the small dots add a corner in between, and the ✏️ of a drawn area lets you change it later. The game size that suits the map – by the size of the play area and the number of stations – is marked with a ★',
+    },
+    {
+        date: '2026-12-11',
+        text: 'Tidier edges: a line that leaves the play area turns grey after its last station inside instead of at the border, and the area outside is a shade darker than what the answers rule out. The map styles Light, Dark and Voyager are gone (their provider asks for a key now). Fixed: the pin that says where the seekers are could survive into the next game – it now goes with the round and the game it was set in',
+    },
+    {
+        date: '2026-12-11',
+        text: 'New for hiders: the Hider page (open the app without joining the game). Choose your station and it says whether you are inside its hiding zone; it lists your nearest place of every kind, the divisions you are in, your distance to borders, water and the coast, and – paste the question the seekers sent, or tap the map – your distance to them. All of it is worked out on your phone: where you are is not sent anywhere. Places the seekers strike off or add now count for the hider, too',
+    },
+    {
+        date: '2026-12-11',
+        text: '"Go to it" opens a popup for the question: what was asked, the answer, what it ruled out and the coordinates it was asked from. A tap beside the popup puts it away and keeps the marks on the map, a second tap removes those too. The copied text of a Radar or Tentacles question now ends with your coordinates, so the hider can measure. The app is in English only now',
+    },
+    {
         date: '2026-12-10',
         text: 'The app is your map and pen, not your strategist: the picker no longer says what each answer would leave or which question splits best, and the die is gone (roll your own – for Spotty Memory you tap the category it picked). An answered question leaves just its line and shading on the map; "Go to it" shows where it was asked from. And a tap beside a station\'s popup puts the popup away but keeps the hiding zone – a second tap puts that away too',
     },

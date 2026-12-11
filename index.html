@@ -45,7 +45,7 @@
       function bootShow(slow = false) {
         const card = document.getElementById("bootFail");
         if (!card || !booting() || !(slow || bootProblems.length)) return;
-        // In the user's language, if the texts made it (else in English)
+        // The texts of the app, if they made it (else what the page says)
         let texts = null;
         try {
           texts = LANG;
@@ -133,20 +133,8 @@
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" data-app />
     <link rel="stylesheet" href="style.css" />
 
-    <script src="langs/de.js"></script>
+    <!-- Every text of the app: LANG -->
     <script src="langs/en.js"></script>
-    <script>
-      // Language: the choice remembered on this device, else the browser language.
-      const _storedLang = localStorage.getItem("hs.lang");
-      const _activeLang =
-        _storedLang === "de" || _storedLang === "en"
-          ? _storedLang
-          : navigator.language?.startsWith("de")
-            ? "de"
-            : "en";
-      const LANG = _activeLang === "en" ? LANG_EN : LANG_DE;
-      document.documentElement.lang = _activeLang;
-    </script>
   </head>
 
   <body class="mode-boot">
@@ -207,7 +195,10 @@
     <div id="status" role="status"></div>
 
     <!-- ════════ ASK / ANSWER CARD (during a game) ════════ -->
-    <div id="hud" class="game-only"></div>
+    <div id="hud" class="viewing-or-game"></div>
+
+    <!-- ════════ DRAWING A PLAY AREA (map maker): its buttons, on the map ════════ -->
+    <div id="drawBar" class="maker-only" hidden></div>
 
     <!-- ════════ THE PANEL: a bottom sheet on a phone, a column on a wide screen ════════ -->
     <section id="sheet" aria-label="Panel">
@@ -279,6 +270,7 @@
               <button data-size="L" onclick="sizeSet('L')" data-i18n="size_L">Large</button>
             </div>
             <div id="sizeFacts" class="hint"></div>
+            <div id="sizeSuggest" class="hint"></div>
           </div>
 
           <div class="card">
@@ -362,6 +354,11 @@
           <div id="qPickList"></div>
         </div>
 
+        <!-- ──────── Play, without the password: where the hider is ──────── -->
+        <div class="page" data-page="hider">
+          <div id="hiderPage"></div>
+        </div>
+
         <!-- ──────── Stations ──────── -->
         <div class="page" data-page="stations">
           <div id="stSummary"></div>
@@ -404,9 +401,6 @@
               <span data-i18n="lbl_map_style">Map style</span>
               <select id="styleSelect" onchange="selectStyle(this.value)">
                 <option value="osm">OpenStreetMap</option>
-                <option value="positron">Light</option>
-                <option value="dark">Dark</option>
-                <option value="voyager">Voyager</option>
                 <option value="satellite">Satellite</option>
                 <option value="opnv">ÖPNV</option>
               </select>
@@ -425,13 +419,6 @@
               <div class="seg" id="unitPicker">
                 <button data-unit="metric" onclick="setUnits('metric')">km</button>
                 <button data-unit="imperial" onclick="setUnits('imperial')">mi</button>
-              </div>
-            </div>
-            <div class="field">
-              <span data-i18n="lbl_language">Language</span>
-              <div class="seg" id="langPicker">
-                <button data-lang="en" onclick="switchLang('en')">English</button>
-                <button data-lang="de" onclick="switchLang('de')">Deutsch</button>
               </div>
             </div>
             <div class="field">
@@ -526,6 +513,9 @@
         <span class="tab-icon">❓</span><span data-i18n="tab_questions">Questions</span>
         <span id="tabBadgeQ" class="tab-badge"></span>
       </button>
+      <button data-tab="hider" class="viewing-only" onclick="showTab('hider')">
+        <span class="tab-icon">📍</span><span data-i18n="tab_hider">Hider</span>
+      </button>
       <button data-tab="stations" onclick="showTab('stations')">
         <span class="tab-icon">🚉</span><span data-i18n="tab_stations">Stations</span>
       </button>
@@ -559,6 +549,7 @@
     <script src="js/city.js"></script>
     <script src="js/zoneindex.js"></script>
     <script src="js/gamezone.js"></script>
+    <script src="js/gzdraw.js"></script>
     <script src="js/routestops.js"></script>
     <script src="js/routecatalog.js"></script>
     <script src="js/busroutes.js"></script>
@@ -567,12 +558,14 @@
     <!-- 3. Questions -->
     <script src="js/questions.js"></script>
     <script src="js/qengine.js"></script>
+    <script src="js/hiderfacts.js"></script>
     <script src="js/qdata.js"></script>
     <script src="js/stations.js"></script>
     <script src="js/qgame.js"></script>
     <script src="js/qpaint.js"></script>
     <script src="js/places.js"></script>
     <script src="js/qui.js"></script>
+    <script src="js/hider.js"></script>
     <script src="js/round.js"></script>
     <script src="js/divisions.js"></script>
     <!-- 4. Saving, modes, the game -->

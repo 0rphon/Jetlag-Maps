@@ -10,15 +10,13 @@
 //     waters, coasts and high-speed lines (qdata.js)
 //   – the administrative divisions: which levels exist, the outlines of the
 //     levels the game uses, and the national borders
-//   – the city and the boundaries of the play area, in both languages of the
-//     app
+//   – the city and the boundaries of the play area
 // The server fetches in the background (POST /api/overpass/prefetch); this
 // file only polls for progress, so closing the page does not stop a fetch
 // that has started.
 //
 // Not covered: map tiles.
 
-const PREFETCH_LANGS = ['de', 'en'];
 // Tries per data set. One try is already several attempts on the server
 // (every public Overpass server, in several rounds).
 const PREFETCH_ATTEMPTS = 3;
@@ -32,7 +30,7 @@ const PREFETCH_MAX_OFFLINE_POLLS = 10;
 let prefetchJob = null;
 
 // ── What to fetch for the map on screen ───────────────────────────────────────
-// → { full, areaKm2, overpass: [query, …], nominatim: [{ endpoint, params, lang }, …] }
+// → { full, areaKm2, overpass: [query, …], nominatim: [{ endpoint, params }, …] }
 //   full: false when the map is too big for the data of its questions to be
 //         fetched whole (Q_DATA_MAX_KM2) – then only the lines and boundaries
 //         are prepared.
@@ -60,16 +58,12 @@ async function prefetchPlan() {
         }
     }
 
-    const lookups = [{ endpoint: 'search', params: citySearchParams(cityQuery) }];
+    const nominatim = [{ endpoint: 'search', params: citySearchParams(cityQuery) }];
     for (const spec of gzSerialise()) {
         if (spec.startsWith('o:')) {
-            lookups.push({ endpoint: 'lookup', params: gzLookupParams(spec) });
+            nominatim.push({ endpoint: 'lookup', params: gzLookupParams(spec) });
         }
     }
-    const nominatim = PREFETCH_LANGS.flatMap((lang) =>
-        lookups.map((lookup) => ({ ...lookup, lang })),
-    );
-
     return {
         full,
         areaKm2: area ? qBboxAreaKm2(area) : 0,
@@ -182,8 +176,8 @@ async function prefetchOverpass(job) {
 
 // One after the other: the server spaces its Nominatim requests anyway.
 async function prefetchNominatim(job) {
-    const ask = async ({ endpoint, params, lang }) => {
-        await nominatimFetch(endpoint, params, lang);
+    const ask = async ({ endpoint, params }) => {
+        await nominatimFetch(endpoint, params);
     };
     const failed = [];
     for (const lookup of job.plan.nominatim) {
@@ -204,7 +198,7 @@ async function prefetchNominatim(job) {
             job.done++;
         } catch (e) {
             job.failed.push({
-                what: `nominatim ${lookup.endpoint} (${lookup.lang})`,
+                what: `nominatim ${lookup.endpoint}`,
                 error: e.message,
             });
         }
@@ -243,7 +237,7 @@ function prefetchRender() {
             </div>`;
     }
     if (!job.plan.full) {
-        const km2 = Math.round(job.plan.areaKm2).toLocaleString(_activeLang);
+        const km2 = Math.round(job.plan.areaKm2).toLocaleString();
         html += `<div class="pf-note">${esc(tf('prefetch_too_big', km2))}</div>`;
     }
     box.innerHTML = html;

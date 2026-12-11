@@ -274,8 +274,8 @@ setInterval(() => {
 }, 1000);
 
 // ── A new round ───────────────────────────────────────────────────────────────
-// Nothing asked, nothing ruled out; the places the players corrected and the
-// results stay.
+// Nothing asked, nothing ruled out, no pin for where the seekers were; the
+// places the players corrected and the results stay.
 function roundClear() {
     qRecords = [];
     qOut = new Set();
@@ -283,6 +283,7 @@ function roundClear() {
     qRoundRec = null;
     qDraft = null;
     qLogOpen = null;
+    qPinClear();
     qChanged();
     roundRender();
 }

@@ -68,13 +68,13 @@ async function apiStatus() {
 
 // ── Nominatim (through the server's cache) ────────────────────────────────────
 // endpoint: 'search' | 'reverse' | 'lookup'
-// lang: Nominatim localises names with it and the server caches per language.
-//       Sent explicitly (the app language, not the browser's list of preferred
-//       languages) so that all devices of a game share one cache entry.
-async function nominatimFetch(endpoint, params, lang = _activeLang) {
+// Nominatim localises names by language and the server caches per language:
+// the app's is sent (not the browser's list of preferred languages), so that
+// all devices of a game share one cache entry.
+async function nominatimFetch(endpoint, params) {
     const qs = new URLSearchParams(params).toString();
     const res = await fetch(`${API_BASE}/nominatim/${endpoint}?${qs}`, {
-        headers: { 'Accept-Language': lang },
+        headers: { 'Accept-Language': TEXT_LANG },
     });
     if (!res.ok) {
         let msg = `Nominatim: HTTP ${res.status}`;

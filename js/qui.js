@@ -29,7 +29,8 @@ let qPin = null;
 let qPinPicking = false; // the next tap on the map sets the pin
 let qLogOpen = null; // id of the log entry that shows its buttons
 // The answered question picked out with "Go to it": the map shows where it
-// was asked from. All others are on the map as their outline alone.
+// was asked from, and its popup says what it was. All others are on the map
+// as their outline alone.
 let qMarked = null;
 let _qAnnounce = null; // { before } – say what the answer just given did
 
@@ -57,6 +58,16 @@ function qSetPin(lat, lng, label = null) {
     qPositionChanged(true);
 }
 
+// The pin belongs to the round it was set in. It goes when the game is left,
+// over or joined, and with a new round – a pin somebody forgot would stand in
+// for the phone's own position without anybody noticing.
+function qPinClear() {
+    if (!qPin && !qPinPicking) return;
+    qPin = null;
+    qPinPicking = false;
+    qPositionChanged(true);
+}
+
 function qPinPick() {
     qPinPicking = true;
     closeSheetForMap();
@@ -74,6 +85,8 @@ function qUseGps() {
 addMapClickHook((e) => {
     if (!qPinPicking) return false;
     qSetPin(e.latlng.lat, e.latlng.lng, e.station ? stationName(e.station) : null);
+    // a hider set it from their page (hider.js): back to what it says now
+    if (viewingGameMap()) showTab('hider');
     return true;
 });
 
@@ -91,6 +104,7 @@ function qPositionChanged(force = false) {
               geoDist(pos.lat, pos.lng, _qShownPos.lat, _qShownPos.lng) > step;
     if (!force && !moved) return;
     _qShownPos = pos;
+    if (viewingGameMap()) hiderPositionChanged();
     if (!inGame()) return;
     qRenderAll();
     topCanvas.redraw();
@@ -303,7 +317,7 @@ function qDraftOpen(key, { random = false } = {}) {
     if (!def || !inGame()) return;
     qDraft = { k: key, random };
     qPinPicking = false;
-    qMarked = null;
+    qMark(null);
     qEnsureData(def);
     closeSheetForMap();
     qRenderAll();
@@ -358,8 +372,13 @@ function qShareText(record) {
     } else if (ref.ok && ['near', 'dist', 'border', 'admin'].includes(def.type)) {
         lines.push(plain(qRefHtml(record, def, ref, true)));
     }
+    // Where the seekers are, for the questions that are about the distance to
+    // them: the hider can measure it (on a map, or with the hider's page)
+    const spot = (point) => `${point[0].toFixed(5)}, ${point[1].toFixed(5)}`;
     if (def.type === 'thermo' && record.from && record.at) {
-        lines.push(`${record.from.join(', ')} → ${record.at.join(', ')}`);
+        lines.push(`${spot(record.from)} → ${spot(record.at)}`);
+    } else if (['radar', 'tent', 'tentline'].includes(def.type) && record.at) {
+        lines.push(spot(record.at));
     }
     if (def.cat === 'photos') lines.push(t('qh_ph_' + def.name));
     return lines.filter(Boolean).join('\n');
@@ -667,6 +686,7 @@ function qTravelHtml(record) {
 
 // ── The card on the map ───────────────────────────────────────────────────────
 function qHudHtml() {
+    if (viewingGameMap()) return hiderHudHtml();
     if (!inGame()) return '';
     if (qPinPicking) {
         return `
@@ -867,6 +887,7 @@ function qRenderAll() {
 
     const asked = inGame() ? qAsked() : null;
     document.getElementById('tabBadgeQ').textContent = asked ? '●' : '';
+    qPopupRefresh();
     if (!inGame()) return;
 
     if (_qAnnounce) {
@@ -932,16 +953,21 @@ function qFrame(record) {
     });
 }
 
-// "Go to it": the map goes to an answered question and shows where it was
-// asked from – until another one is picked, a new question is put together,
-// or the map is tapped.
+// "Go to it": the map goes to an answered question, marks where it was asked
+// from and opens its popup – until another one is picked or a new question is
+// put together. The popup covers a good part of what it is about, so it is
+// put away like a station's (stations.js): the first tap beside it closes the
+// popup and leaves the marks, the next one takes those away as well.
 function qShowOnMap(record) {
     qMark(record.id);
     closeSheetForMap();
     qFrame(record);
+    qPopup.setLatLng(record.at).setContent(qPopupHtml(record)).openOn(map);
+    qPopup._hsId = record.id;
 }
 
 function qMark(id) {
+    if (id === null && map.hasLayer(qPopup)) map.closePopup(qPopup);
     if (qMarked === id) return;
     qMarked = id;
     baseCanvas.redraw();
@@ -949,8 +975,46 @@ function qMark(id) {
     if (sheetTab === 'questions') qPageRender();
 }
 
-// Any tap on the map, whatever else it is for
-map.on('preclick', () => qMark(null));
+// ── An answered question's popup ──────────────────────────────────────────────
+const qPopup = L.popup({ offset: [0, -8], maxWidth: 300, autoPanPadding: [16, 80] });
+
+function qPopupHtml(record) {
+    const def = qDef(record.k);
+    const ref = qeSeekerRef(record, qWorld());
+    const refHtml = qRefHtml(record, def, ref);
+    const facts = [fmtTime(record.t0 ?? record.u), qEffectText(record, def, ref)];
+    const spot = (key, point) => coordsHtml(point[0], point[1], t(key));
+    return `
+        <div class="popup-name popup-question">
+            <span class="log-num" style="background:${Q_COLORS[def.cat]}">${qNumber(record)}</span>
+            <span>${Q_CATEGORIES[def.cat].icon} ${esc(qTitle(record))}</span>
+        </div>
+        <div class="popup-note">${esc(qSentence(record))}</div>
+        <div class="popup-verdict">${esc(tf('q_pop_answer', qAnswerLabel(record.a, record, ref)))}</div>
+        <div class="popup-type">${facts.filter(Boolean).map(esc).join(' · ')}</div>
+        ${refHtml ? `<div class="popup-ref">${refHtml}</div>` : ''}
+        ${record.from ? spot('q_pop_start', record.from) : ''}
+        ${spot(record.from ? 'q_pop_end' : 'q_pop_from', record.at)}`;
+}
+
+// The open popup shows a question that has just changed (or is gone)
+function qPopupRefresh() {
+    if (!qPopup._hsId || !map.hasLayer(qPopup)) return;
+    const record = inGame() ? qRecord(qPopup._hsId) : null;
+    if (!record?.a || !record.at) map.closePopup(qPopup);
+    else qPopup.setContent(qPopupHtml(record));
+}
+
+map.on('popupclose', (e) => {
+    if (e.popup === qPopup) qPopup._hsId = null; // the marks stay
+});
+
+// A tap on the map, whatever else it is for. With the question's popup open
+// it only closes the popup (Leaflet does that, after this); without, the
+// marks of the question go.
+map.on('preclick', () => {
+    if (!qPopup._hsId || !map.hasLayer(qPopup)) qMark(null);
+});
 
 document.addEventListener('click', (e) => {
     const button = e.target.closest?.('[data-act^="q-"]');

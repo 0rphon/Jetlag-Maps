@@ -118,6 +118,7 @@ function stationPopupHtml(stop, item) {
         <div class="popup-lines">${stationLineChips(station)}</div>
         ${zone}
         ${game}
+        ${hiderStationButtonHtml(station)}
         <div class="popup-note">${esc(tf('popup_hiding_zone', fmtDist(qZoneRadius(gameSize))))}</div>
         ${coordsHtml(station.lat, station.lng)}`;
 }

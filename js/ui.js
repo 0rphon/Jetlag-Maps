@@ -85,6 +85,7 @@ function uiRefresh() {
     if (typeof qRenderAll === 'function') qRenderAll();
     if (typeof stationsRender === 'function') stationsRender();
     if (typeof sizeRender === 'function') sizeRender();
+    if (typeof hiderRender === 'function') hiderRender();
 }
 
 // ── Times ─────────────────────────────────────────────────────────────────────
@@ -98,12 +99,13 @@ function fmtClock(seconds) {
 }
 
 const fmtTime = (ms) =>
-    new Date(ms).toLocaleTimeString(_activeLang, { hour: '2-digit', minute: '2-digit' });
+    new Date(ms).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
 
 // ── Coordinates with a button that copies them ────────────────────────────────
-function coordsHtml(lat, lng) {
+// label: what the spot is, where a popup has more than one
+function coordsHtml(lat, lng, label = '') {
     const text = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
-    return `<div class="popup-coords">${text}
+    return `<div class="popup-coords">${label ? `<span>${esc(label)}</span>` : ''}${text}
         <button type="button" class="popup-copy" data-copy="${text}">${esc(t('popup_copy'))}</button></div>`;
 }
 
@@ -165,14 +167,19 @@ function selectStyle(key) {
 }
 
 // ── Things on the map that are not part of the saved state ────────────────────
-// A half-drawn play area, a question being put together, an open popup. Put
-// away when the mode changes, so nothing of one mode lies around in the other.
+// A half-drawn play area, a question being put together, the pin that says
+// where the seekers are, an open popup. Put away when the mode changes and
+// when a game is joined, left or over, so that nothing of one mode or game
+// lies around in the next.
 function clearScratch() {
     gzCancelDraw();
     if (typeof qDraftCancel === 'function') qDraftCancel();
+    if (typeof qPinClear === 'function') qPinClear();
+    if (typeof qMark === 'function') qMark(null);
     if (typeof placeAddCancel === 'function') placeAddCancel();
     map.closePopup();
     if (typeof stationSelect === 'function') stationSelect(null);
+    if (typeof hiderSetSeekers === 'function') hiderSetSeekers([]);
 }
 
 // ── Deleting asks first ───────────────────────────────────────────────────────
@@ -211,6 +218,8 @@ function tabAvailable(name) {
         case 'questions':
         case 'ask':
             return inGame();
+        case 'hider':
+            return viewingGameMap();
         default:
             return true;
     }
@@ -246,6 +255,7 @@ function showTab(name) {
     map.invalidateSize({ animate: false });
 
     if (name === 'stations') stationsRender();
+    if (name === 'hider') hiderRender();
     if (name === 'more') placesRender();
     if (name === 'ask') qPickerRender();
     if (name === 'questions') qRenderAll();

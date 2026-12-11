@@ -70,6 +70,7 @@ a {
 body:not(.mode-maker) .maker-only,
 body:not(.mode-play) .play-only,
 body:not(.in-game) .game-only,
+body:not(.viewing) .viewing-only,
 body:not(.in-game):not(.viewing) .viewing-or-game {
     display: none !important;
 }
@@ -339,6 +340,24 @@ input.narrow {
     color: #fff;
 }
 
+/* the size of game that suits the map (map maker) */
+.seg button.suggested {
+    box-shadow: inset 0 -3px 0 var(--amber);
+}
+
+.seg button.suggested::after {
+    content: ' ★';
+    color: var(--amber);
+}
+
+#sizeSuggest {
+    margin-top: 6px;
+}
+
+#sizeSuggest:empty {
+    display: none;
+}
+
 /* A switch: a checkbox that looks like one */
 .switch {
     position: relative;
@@ -425,7 +444,8 @@ body.in-game:not(.sheet-open) .leaflet-bottom {
 }
 
 /* a card on the map covers that corner: no sliver of the credits beside it */
-body.hud-card-open:not(.sheet-open) .leaflet-bottom {
+body.hud-card-open:not(.sheet-open) .leaflet-bottom,
+body.drawing:not(.sheet-open) .leaflet-bottom {
     display: none;
 }
 
@@ -529,7 +549,8 @@ body.hud-card-open:not(.sheet-open) .leaflet-bottom {
 }
 
 /* ── The card on the map ─────────────────────────────────────────────────── */
-#hud {
+#hud,
+#drawBar {
     position: fixed;
     left: 8px;
     right: 8px;
@@ -541,13 +562,80 @@ body.hud-card-open:not(.sheet-open) .leaflet-bottom {
     pointer-events: none;
 }
 
-#hud > * {
+#hud > *,
+#drawBar > * {
     pointer-events: auto;
 }
 
 /* on a phone the panel covers the place of the card */
-body.sheet-open #hud {
+body.sheet-open #hud,
+body.sheet-open #drawBar {
     display: none;
+}
+
+#drawBar[hidden] {
+    display: none !important;
+}
+
+/* ── Drawing a play area: the bar with its buttons, and the handles ──────── */
+.draw-card {
+    --cat: var(--green);
+}
+
+.draw-title {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.draw-buttons {
+    display: flex;
+    gap: 6px;
+}
+
+.draw-buttons button {
+    flex: 1 1 0;
+    min-width: 0;
+    padding-left: 4px;
+    padding-right: 4px;
+    white-space: nowrap;
+}
+
+/* a corner: the dot, with room for a finger around it */
+.gz-handle {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: grab;
+    touch-action: none;
+}
+
+.gz-handle i {
+    display: block;
+    box-sizing: border-box;
+    width: 16px;
+    height: 16px;
+    border: 2.5px solid #fff;
+    border-radius: 50%;
+    background: var(--green);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
+}
+
+.gz-handle.picked i {
+    width: 22px;
+    height: 22px;
+    background: var(--amber);
+}
+
+/* the dot between two corners */
+.gz-handle.mid i {
+    width: 11px;
+    height: 11px;
+    border: 2px solid var(--green);
+    background: #fff;
+    opacity: 0.8;
+    box-shadow: none;
 }
 
 .hud-ask {
@@ -1357,6 +1445,76 @@ body:not(.mode-maker) #busRouteList [data-act='remove'] {
     text-decoration: line-through;
 }
 
+/* ── The hider's page ────────────────────────────────────────────────────── */
+.h-station {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+    font-size: 16px;
+}
+
+.h-zone {
+    margin: 6px 0 8px;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-weight: 600;
+}
+
+.h-zone.in {
+    border-color: var(--green);
+    color: var(--green);
+}
+
+.h-zone.out {
+    border-color: var(--red);
+    color: var(--red);
+}
+
+.h-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 40px;
+    padding: 4px 0;
+    border-top: 1px solid var(--border);
+}
+
+.h-row > span {
+    color: var(--muted);
+}
+
+.h-row > b,
+.h-value {
+    flex: none;
+    max-width: 60%;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    text-align: right;
+}
+
+.h-value.muted {
+    font-weight: 400;
+}
+
+.h-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+}
+
+#hiderPage .card > .item:last-child,
+#hiderPage .card > .place-kind:last-child > .item:last-child {
+    border-bottom: 0;
+}
+
+#hiderPage .place-row .h-value {
+    font-weight: 400;
+}
+
 /* ── More ────────────────────────────────────────────────────────────────── */
 .card details > summary {
     min-height: 32px;
@@ -1403,6 +1561,16 @@ body:not(.mode-maker) #busRouteList [data-act='remove'] {
 .popup-note {
     color: #656d76;
     font-size: 13px;
+}
+
+.popup-question {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.popup-ref {
+    margin: 4px 0;
 }
 
 .popup-lines {
@@ -1642,7 +1810,9 @@ body:not(.mode-maker) #busRouteList [data-act='remove'] {
     }
 
     #hud,
-    body.sheet-open #hud {
+    #drawBar,
+    body.sheet-open #hud,
+    body.sheet-open #drawBar {
         display: flex;
         left: calc(var(--side-w) + 16px);
         right: auto;
@@ -1657,6 +1827,7 @@ body:not(.mode-maker) #busRouteList [data-act='remove'] {
     #sheet,
     #tabbar,
     #hud,
+    #drawBar,
     #topbar,
     #status,
     .dlg-overlay,

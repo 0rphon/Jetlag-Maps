@@ -419,8 +419,12 @@ test('hiders see the map of the running game without the password, but nothing t
             `${place[0].toFixed(5)}, ${place[1].toFixed(5)}`,
         );
         await expect(popup(c).getByRole('button', { name: 'Copy' })).toBeVisible();
-        // (nothing of the seekers: no verdict, nothing to rule out)
-        await expect(popup(c).locator('button[data-act]')).toHaveCount(0);
+        // (nothing of the seekers: no verdict, nothing to rule out – a station
+        // of the game can be made the hider's own, tests/e2e/hider.spec.js)
+        await expect(popup(c).locator('button[data-act^="st-"]')).toHaveCount(0);
+        await expect(popup(c).locator('button[data-act]')).toHaveText(
+            name === 'Alexanderplatz' ? ['My station'] : [],
+        );
         await expect(popup(c).locator('.popup-verdict')).toHaveCount(0);
     }
     await expect(popup(c).locator('.popup-note')).toHaveCount(0); // not a station of the game
@@ -450,7 +454,18 @@ test('hiders see the map of the running game without the password, but nothing t
     expect((await stack.api('game/state')).status).toBe(401);
     const shown = (await stack.api('game/map')).data;
     expect(shown).toMatchObject({ name: 'Private', mapVersion: 1 });
-    expect(Object.keys(shown.map).sort()).toEqual(['adm', 'city', 'gz', 'route', 'size', 'v']);
+    // (the map, and the places the players corrected: none so far)
+    expect(Object.keys(shown.map).sort()).toEqual([
+        'adm',
+        'city',
+        'gz',
+        'pa',
+        'px',
+        'route',
+        'size',
+        'v',
+    ]);
+    expect([shown.map.px, shown.map.pa]).toEqual([[], []]);
     expect(JSON.stringify(shown)).not.toContain('52.51234');
     expect(JSON.stringify(shown)).not.toContain('photos');
 

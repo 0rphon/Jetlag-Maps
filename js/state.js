@@ -162,10 +162,13 @@ function restorePrefs() {
     document.querySelectorAll('#unitPicker button').forEach((b) => {
         b.classList.toggle('active', b.dataset.unit === units);
     });
+    // (a style this device remembers may be one the app no longer has)
     const styleKey = localStorage.getItem('hs.style');
     if (styleKey && TILE_LAYERS[styleKey]) {
         setTileLayer(styleKey);
         document.getElementById('styleSelect').value = styleKey;
+    } else if (styleKey) {
+        localStorage.removeItem('hs.style');
     }
     document.getElementById('routeStopsToggle').checked = showRouteStops;
 }

@@ -127,6 +127,18 @@ function setupOnly(state) {
     return setup;
 }
 
+// What everybody may see of a running game (the server's GET /api/game/map):
+// its map and the places the players corrected – the hider answers by the
+// same places as the seekers – and nothing of what was asked or answered.
+const PUBLIC_LISTS = [...SETUP_LISTS, 'px', 'pa'];
+function publicOnly(state) {
+    const shown = normaliseState(state);
+    for (const key of STATE_LISTS) {
+        if (!PUBLIC_LISTS.includes(key)) shown[key] = [];
+    }
+    return shown;
+}
+
 // The setup of `map` with everything of the game in `current` – a running
 // game switching to another (or a corrected) map keeps its questions.
 function withSetupOf(current, map) {
@@ -205,6 +217,7 @@ if (typeof module !== 'undefined') {
         stateRecords,
         normaliseState,
         setupOnly,
+        publicOnly,
         withSetupOf,
         withNewRound,
         stateIsEmpty,

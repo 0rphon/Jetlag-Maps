@@ -216,9 +216,9 @@ function qdRaw(query) {
 
 async function qdBuild(name, area) {
     const data = await qdRaw(qDataQuery(name, area));
-    if (name === 'adm:overview') return qdOverview(data, _activeLang);
+    if (name === 'adm:overview') return qdOverview(data, TEXT_LANG);
     if (name === 'adm:0') return { divisions: [], ...qdLineSet(qdShapes(data), { clip: qdClip }) };
-    if (name.startsWith('adm:')) return qdDivisions(data, { clip: qdClip, lang: _activeLang });
+    if (name.startsWith('adm:')) return qdDivisions(data, { clip: qdClip, lang: TEXT_LANG });
     const def = Q_PLACES[name];
     if (def.lines) return qdLineSet(qdShapes(data), { clip: qdClip, areas: !!def.areas });
     return qdSites(data.elements ?? [], {

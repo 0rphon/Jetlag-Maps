@@ -3,7 +3,14 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const turf = require('@turf/turf');
-const { buildZoneIndex, splitPathByZone } = require('../../js/zoneindex.js');
+const {
+    buildZoneIndex,
+    zoneAreaKm2,
+    zonePieces,
+    splitPathByZone,
+    splitLineByStops,
+    splitPathByStops,
+} = require('../../js/zoneindex.js');
 
 // A unit square from (lng 0, lat 0) to (lng 10, lat 10)
 const square = turf.polygon([
@@ -187,6 +194,73 @@ test('a path passing through the area yields outside – inside – outside', ()
     assert.equal(inside[0].length, 3, 'entry cut, the inner vertex, exit cut');
 });
 
+test('a long segment that crosses the area between two points outside of it is cut, too', () => {
+    // one straight line from west of the square to east of it: no point inside
+    const { inside, outside } = splitPathByZone(
+        [
+            [5, -5],
+            [5, 15],
+        ],
+        inSquare,
+    );
+    assert.equal(inside.length, 1);
+    assert.equal(outside.length, 2);
+    assert.equal(inside[0].length, 2, 'entry cut and exit cut');
+    assert.ok(near(inside[0][0][0], 5) && near(inside[0][0][1], 0), `in at ${inside[0][0]}`);
+    assert.ok(near(inside[0][1][0], 5) && near(inside[0][1][1], 10), `out at ${inside[0][1]}`);
+    assert.deepEqual(outside[0], [[5, -5], inside[0][0]]);
+    assert.deepEqual(outside[1], [inside[0][1], [5, 15]]);
+
+    // … and one that only clips a corner of it (the square is 0–10 both ways)
+    const corner = splitPathByZone(
+        [
+            [8, -1],
+            [11, 2],
+        ],
+        inSquare,
+    );
+    assert.equal(corner.inside.length, 1);
+    assert.ok(near(corner.inside[0][0][1], 0) && near(corner.inside[0][1][0], 10));
+
+    // a city-sized area on a real map: a border of 40 km that runs through
+    // 20 km of it without a single point there
+    const city = buildZoneIndex([
+        {
+            type: 'Polygon',
+            coordinates: [
+                [
+                    [13.09, 52.34],
+                    [13.76, 52.34],
+                    [13.76, 52.67],
+                    [13.09, 52.67],
+                    [13.09, 52.34],
+                ],
+            ],
+        },
+    ]).contains;
+    const border = splitPathByZone(
+        [
+            [52.33, 13.35],
+            [52.68, 13.35],
+        ],
+        city,
+    );
+    assert.equal(border.inside.length, 1);
+    assert.ok(Math.abs(border.inside[0][0][0] - 52.34) < 1e-5, String(border.inside[0][0]));
+    assert.ok(Math.abs(border.inside[0][1][0] - 52.67) < 1e-5, String(border.inside[0][1]));
+    // what does not come near stays outside, however long it is
+    assert.deepEqual(
+        splitPathByZone(
+            [
+                [52.2, 13.0],
+                [52.2, 14.0],
+            ],
+            city,
+        ).inside,
+        [],
+    );
+});
+
 test('every vertex ends up in exactly one piece, in order', () => {
     // zig-zag in and out of the square
     const path = [];
@@ -208,4 +282,368 @@ test('every vertex ends up in exactly one piece, in order', () => {
 test('empty and single-point paths produce nothing to draw', () => {
     assert.deepEqual(splitPathByZone([], inSquare), { inside: [], outside: [] });
     assert.deepEqual(splitPathByZone([[5, 5]], inSquare), { inside: [], outside: [] });
+});
+
+// ── splitPathByStops ──────────────────────────────────────────────────────────
+// A town of about 2 km: lat 52.49 … 52.51, lng 13.39 … 13.41
+const town = turf.polygon([
+    [
+        [13.39, 52.49],
+        [13.41, 52.49],
+        [13.41, 52.51],
+        [13.39, 52.51],
+        [13.39, 52.49],
+    ],
+]);
+const inTown = buildZoneIndex([town]).contains;
+const close = (a, b) => Math.abs(a[0] - b[0]) < 1e-5 && Math.abs(a[1] - b[1]) < 1e-5;
+const ends = (path) => [path[0], path[path.length - 1]];
+// the paths as [from, to], rounded – the lines of these tests are straight
+const spans = (paths) =>
+    paths.map((path) => ends(path).map((point) => point.map((v) => +v.toFixed(4))));
+
+test('a line that leaves the area is cut at its last stop, not at the border', () => {
+    // west → east along lat 52.5, from far outside to far outside
+    const line = [
+        [52.5, 13.37],
+        [52.5, 13.38],
+        [52.5, 13.395],
+        [52.5, 13.4],
+        [52.5, 13.405],
+        [52.5, 13.42],
+        [52.5, 13.43],
+    ];
+    const stops = [
+        [52.5, 13.395], // a point of the track
+        [52.5002, 13.4035], // beside it, between two of its points
+    ];
+    const { inside, outside } = splitPathByStops(line, inTown, stops);
+    assert.deepEqual(spans(inside), [
+        [
+            [52.5, 13.395],
+            [52.5, 13.4035],
+        ],
+    ]);
+    // … and what is grey runs on to the stops, over the border
+    assert.deepEqual(spans(outside), [
+        [
+            [52.5, 13.37],
+            [52.5, 13.395],
+        ],
+        [
+            [52.5, 13.4035],
+            [52.5, 13.43],
+        ],
+    ]);
+    // (the border is a point of the grey paths, the line is cut nowhere else)
+    assert.ok(outside[0].some((point) => close(point, [52.5, 13.39])));
+    assert.ok(outside[1].some((point) => close(point, [52.5, 13.41])));
+    assert.deepEqual(inside[0], [
+        [52.5, 13.395],
+        [52.5, 13.4],
+        [52.5, 13.4035],
+    ]);
+
+    // By the border alone it would have been
+    assert.deepEqual(spans(splitPathByZone(line, inTown).inside), [
+        [
+            [52.5, 13.39],
+            [52.5, 13.41],
+        ],
+    ]);
+});
+
+test('a line that ends inside the area keeps its colour to its end', () => {
+    // comes in from the west and ends in town, a little beyond its last stop
+    const line = [
+        [52.5, 13.37],
+        [52.5, 13.395],
+        [52.5, 13.405],
+    ];
+    const stops = [
+        [52.5, 13.396],
+        [52.5, 13.403],
+    ];
+    const { inside, outside } = splitPathByStops(line, inTown, stops);
+    assert.deepEqual(spans(inside), [
+        [
+            [52.5, 13.396],
+            [52.5, 13.405],
+        ],
+    ]);
+    assert.deepEqual(spans(outside), [
+        [
+            [52.5, 13.37],
+            [52.5, 13.396],
+        ],
+    ]);
+    // … the same line the other way round
+    const back = splitPathByStops([...line].reverse(), inTown, stops);
+    assert.deepEqual(spans(back.inside), [
+        [
+            [52.5, 13.405],
+            [52.5, 13.396],
+        ],
+    ]);
+
+    // A line that never leaves is not touched at all
+    const local = [
+        [52.5, 13.392],
+        [52.5, 13.408],
+    ];
+    assert.deepEqual(splitPathByStops(local, inTown, stops), { inside: [local], outside: [] });
+    assert.deepEqual(splitPathByStops(local, inTown, []), { inside: [local], outside: [] });
+});
+
+test('a line that crosses the area without a stop is grey all the way', () => {
+    const line = [
+        [52.5, 13.37],
+        [52.5, 13.4],
+        [52.5, 13.43],
+    ];
+    for (const stops of [[], [[52.505, 13.4]]]) {
+        // (a stop 550 m from the track is not a stop of this track)
+        const { inside, outside } = splitPathByStops(line, inTown, stops);
+        assert.deepEqual(inside, []);
+        // … in one piece
+        assert.equal(outside.length, 1);
+        assert.deepEqual(spans(outside), [
+            [
+                [52.5, 13.37],
+                [52.5, 13.43],
+            ],
+        ]);
+    }
+    // with a single stop it is grey on both sides of it
+    const one = splitPathByStops(line, inTown, [[52.5, 13.402]]);
+    assert.deepEqual(one.inside, []);
+    assert.deepEqual(spans(one.outside), [
+        [
+            [52.5, 13.37],
+            [52.5, 13.43],
+        ],
+    ]);
+});
+
+test('both tracks of a line are cut at the same stop', () => {
+    // out along lat 52.5 and back 40 m further north, as one chain; the stop
+    // is the middle of its two platforms
+    const there = [
+        [52.5, 13.37],
+        [52.5, 13.4],
+    ];
+    const loop = [
+        [52.5002, 13.4005],
+        [52.50036, 13.4],
+    ];
+    const back = [[52.50036, 13.37]];
+    const chain = [...there, ...loop, ...back];
+    const stop = [52.50018, 13.395];
+    const { inside, outside } = splitPathByStops(chain, inTown, [stop]);
+    assert.equal(inside.length, 1);
+    const [from, to] = ends(inside[0]);
+    assert.ok(close(from, [52.5, 13.395]), String(from));
+    assert.ok(close(to, [52.50036, 13.395]), String(to));
+    assert.equal(outside.length, 2);
+    // … and a second stop on the way does not shorten anything
+    const two = splitPathByStops(chain, inTown, [stop, [52.50018, 13.398]]);
+    assert.equal(two.inside.length, 1);
+    assert.deepEqual(ends(two.inside[0]), ends(inside[0]));
+    assert.deepEqual(spans(two.outside), spans(outside));
+});
+
+test('the pieces of a path say on which side they are, and nothing is handed out twice', () => {
+    const line = [
+        [52.5, 13.37],
+        [52.5, 13.4],
+        [52.5, 13.43],
+    ];
+    const pieces = zonePieces(line, inTown);
+    assert.deepEqual(
+        pieces.map((piece) => piece.inside),
+        [false, true, false],
+    );
+    assert.equal(pieces[0].points.at(-1), pieces[1].points[0]);
+    // cutting at the stops leaves the pieces as they were
+    const before = JSON.stringify(pieces);
+    splitPathByStops(line, inTown, []);
+    const { inside, outside } = splitPathByStops(line, inTown, [[52.5, 13.4]]);
+    assert.equal(JSON.stringify(zonePieces(line, inTown)), before);
+    assert.equal(
+        JSON.stringify(line),
+        JSON.stringify([
+            [52.5, 13.37],
+            [52.5, 13.4],
+            [52.5, 13.43],
+        ]),
+    );
+    assert.deepEqual(inside, []);
+    assert.deepEqual(spans(outside), [
+        [
+            [52.5, 13.37],
+            [52.5, 13.43],
+        ],
+    ]);
+});
+
+// ── splitLineByStops: the tracks of a line hang together ──────────────────────
+// The town again; the line comes in from the west along lat 52.5, has its
+// stops at 13.395 and 13.4, and what else there is hangs on it.
+const WEST_END = [52.5, 13.37];
+const STOP_1 = [52.5, 13.395];
+const STOP_2 = [52.5, 13.4];
+const lengths = (paths) => paths.map((path) => path.length);
+const covers = (paths, point) =>
+    paths.some((path) =>
+        path.some((p, i) => {
+            if (close(p, point)) return true;
+            const q = path[i + 1];
+            if (!q) return false;
+            // on the straight stretch p → q (the tracks of these tests run
+            // along a parallel or a meridian, or are short)
+            const t =
+                Math.abs(q[1] - p[1]) > Math.abs(q[0] - p[0])
+                    ? (point[1] - p[1]) / (q[1] - p[1])
+                    : (point[0] - p[0]) / (q[0] - p[0]);
+            if (!(t >= 0 && t <= 1)) return false;
+            return close([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t], point);
+        }),
+    );
+
+test('what hangs on the stretch between the last stop and the border is grey with it', () => {
+    // A passing loop between the border and the first stop: its own little
+    // track, joined to the line at both ends and nowhere near a stop
+    const main = [WEST_END, [52.5, 13.391], [52.5, 13.392], [52.5, 13.393], STOP_1, STOP_2];
+    const loop = [
+        [52.5, 13.392],
+        [52.5003, 13.3925],
+        [52.5, 13.393],
+    ];
+    // … and a siding at the far end, beyond the last stop, inside the town
+    const siding = [STOP_2, [52.5, 13.402], [52.501, 13.403]];
+    const { inside, outside, within } = splitLineByStops(
+        [main, loop, siding],
+        inTown,
+        [STOP_1, STOP_2],
+        50,
+    );
+    assert.ok(covers(outside, [52.5003, 13.3925]), 'the loop is grey');
+    assert.ok(!covers(inside, [52.5003, 13.3925]));
+    assert.ok(covers(outside, [52.5, 13.3925]), 'and so is the line beside it');
+    assert.ok(covers(inside, [52.5, 13.3975]), 'between the stops the line has its colour');
+    assert.ok(!covers(outside, [52.5, 13.3975]));
+    // what ends inside the town keeps its colour: nothing leaves there
+    assert.ok(covers(inside, [52.501, 13.403]));
+    assert.ok(!covers(outside, [52.501, 13.403]));
+    // By the border alone all of it would be inside
+    assert.equal(within.length, 3);
+    assert.ok(covers(within, [52.5003, 13.3925]));
+    assert.ok(covers(within, [52.5, 13.3905]));
+
+    // Without what is known of the stops' places nothing can be told apart
+    // from the line: a loop that is not joined to it stays as it is
+    const apart = loop.map(([lat, lng]) => [lat + 0.001, lng]);
+    const alone = splitLineByStops([main, apart], inTown, [STOP_1, STOP_2], 50);
+    assert.ok(covers(alone.inside, [52.5013, 13.3925]));
+});
+
+test('the two tracks of a line and the crossover between them go grey together', () => {
+    // one track per direction, 20 m apart, and a crossover west of the stops
+    const north = (lng) => [52.5002, lng];
+    const south = (lng) => [52.5, lng];
+    const out = [13.37, 13.391, 13.393, 13.395, 13.4, 13.405].map(south);
+    const back = [13.405, 13.4, 13.395, 13.393, 13.391, 13.37].map(north);
+    const crossover = [south(13.391), north(13.393)];
+    const stops = [
+        [52.5001, 13.395],
+        [52.5001, 13.4],
+    ];
+    const { inside, outside } = splitLineByStops([out, back, crossover], inTown, stops);
+    for (const lng of [13.3905, 13.392, 13.394]) {
+        assert.ok(covers(outside, south(lng)), `south track at ${lng}`);
+        assert.ok(covers(outside, north(lng)), `north track at ${lng}`);
+        assert.ok(!covers(inside, south(lng)));
+        assert.ok(!covers(inside, north(lng)));
+    }
+    assert.ok(covers(outside, [52.5001, 13.392]), 'the crossover');
+    for (const lng of [13.396, 13.399, 13.403]) {
+        assert.ok(covers(inside, south(lng)), `south track at ${lng}`);
+        assert.ok(covers(inside, north(lng)), `north track at ${lng}`);
+    }
+    // each track is one grey path and one in colour
+    assert.deepEqual(lengths(inside).length, 2);
+});
+
+test('a branch that leaves the area between two stops is grey up to where it branches off', () => {
+    const main = [[52.5, 13.392], STOP_1, [52.5, 13.3975], STOP_2, [52.5, 13.405]];
+    // … from the point between the stops, north and out of the town
+    const branch = [
+        [52.5, 13.3975],
+        [52.505, 13.3975],
+        [52.52, 13.3975],
+    ];
+    const { inside, outside } = splitLineByStops([main, branch], inTown, [STOP_1, STOP_2], 50);
+    assert.ok(covers(outside, [52.503, 13.3975]), 'the branch inside the town');
+    assert.ok(covers(outside, [52.515, 13.3975]), 'the branch outside');
+    assert.ok(!covers(inside, [52.503, 13.3975]));
+    // the line between the stops is as it was, on both sides of the junction
+    for (const lng of [13.396, 13.399, 13.393, 13.404]) {
+        assert.ok(covers(inside, [52.5, lng]), String(lng));
+        assert.ok(!covers(outside, [52.5, lng]), String(lng));
+    }
+
+    // With a stop on the branch it is part of the line up to that stop
+    const third = [52.505, 13.3975];
+    const served = splitLineByStops([main, branch], inTown, [STOP_1, STOP_2, third], 50);
+    assert.ok(covers(served.inside, [52.503, 13.3975]));
+    assert.ok(covers(served.outside, [52.508, 13.3975]));
+    assert.ok(!covers(served.inside, [52.508, 13.3975]));
+});
+
+// ── zoneAreaKm2 ───────────────────────────────────────────────────────────────
+test('the size of an area: any shape, counted once where areas overlap', () => {
+    const km2 = (feature) => turf.area(feature) / 1e6;
+    const bounds = (features) => {
+        const [west, south, east, north] = turf.bbox(turf.featureCollection(features));
+        return [south, west, north, east];
+    };
+    const size = (features) => zoneAreaKm2(buildZoneIndex(features).contains, bounds(features));
+    const within = (got, want, share) =>
+        assert.ok(Math.abs(got - want) <= want * share, `${got} instead of ${want}`);
+
+    // (the town of the tests above: about 2.2 km × 1.4 km)
+    within(size([town]), km2(town), 0.005);
+    const circle = turf.circle([13.4, 52.5], 15, { steps: 64, units: 'kilometers' });
+    within(size([circle]), km2(circle), 0.005);
+    within(size([circle]), Math.PI * 15 * 15, 0.01);
+    // an L: a shape that does not fill its bounds
+    const corner = turf.polygon([
+        [
+            [13.0, 52.0],
+            [13.6, 52.0],
+            [13.6, 52.1],
+            [13.1, 52.1],
+            [13.1, 52.6],
+            [13.0, 52.6],
+            [13.0, 52.0],
+        ],
+    ]);
+    within(size([corner]), km2(corner), 0.01);
+
+    // Two areas: side by side they add up, on top of each other they do not
+    const far = turf.circle([14.4, 52.5], 15, { steps: 64, units: 'kilometers' });
+    within(size([circle, far]), 2 * km2(circle), 0.02);
+    within(size([circle, circle]), km2(circle), 0.005);
+    const inner = turf.circle([13.4, 52.5], 5, { steps: 64, units: 'kilometers' });
+    within(size([circle, inner]), km2(circle), 0.005);
+
+    // Nothing to measure
+    assert.equal(
+        zoneAreaKm2(() => true, [52.5, 13.4, 52.5, 13.4]),
+        0,
+    );
+    assert.equal(
+        zoneAreaKm2(() => false, [52, 13, 53, 14]),
+        0,
+    );
 });

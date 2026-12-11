@@ -22,6 +22,7 @@
 // it is not lost from the saved state; it can be retried with ↻.
 let gzItems = {};
 let gzCounter = 0;
+let gzDrawCounter = 0; // numbers the areas drawn by hand (gzdraw.js)
 let gzOsmKeys = new Set();
 // Fast point test over all allowed areas (zoneindex.js), rebuilt on every change
 let gzIndex = buildZoneIndex([]);
@@ -45,6 +46,7 @@ function gameZoneContains(lat, lng) {
 function gzRedrawMask() {
     const features = gzReadyItems().map((i) => i.feature);
     gzIndex = buildZoneIndex(features);
+    _gzAreaKm2 = null;
     baseCanvas.redraw();
     // Transit lines are grey outside the play area (busroutes.js)
     busRoutesZoneChanged();
@@ -104,6 +106,17 @@ function gzBounds() {
     for (const item of gzReadyItems()) bounds.extend(item.shape.bounds);
     if (!bounds.isValid()) return null;
     return [bounds.getSouth(), bounds.getWest(), bounds.getNorth(), bounds.getEast()];
+}
+
+// How big the play area is, in km² – 0 without one. Worked out when it is
+// asked for, and kept until the areas change.
+let _gzAreaKm2 = null;
+function gzAreaKm2() {
+    if (_gzAreaKm2 === null) {
+        const bounds = gzIndex.empty ? null : gzBounds();
+        _gzAreaKm2 = bounds ? zoneAreaKm2(gzIndex.contains, bounds) : 0;
+    }
+    return _gzAreaKm2;
 }
 
 function gzFitZone() {
@@ -208,19 +221,34 @@ function gzAddCircle(lat, lng, radiusKm, name, osmKey) {
     });
 }
 
-function gzAddDrawn(points) {
-    const ring = points.map((p) => [p.lng, p.lat]);
+// A hand-drawn area. points: its corners, [[lat, lng], …] (at least three)
+function gzDrawnDef(points) {
+    const ring = points.map(([lat, lng]) => [lng, lat]);
     ring.push(ring[0]);
-    const spec = 'd:' + points.map((p) => `${p.lat.toFixed(5)},${p.lng.toFixed(5)}`).join(';');
+    const spec = 'd:' + points.map(([lat, lng]) => `${lat.toFixed(5)},${lng.toFixed(5)}`).join(';');
+    return { spec, osmKey: spec, feature: turf.polygon([ring]) };
+}
+
+// The corners of a hand-drawn area, from its spec
+function gzDrawnPoints(spec) {
+    return spec
+        .slice(2)
+        .split(';')
+        .map((pair) => pair.split(',').map(parseFloat))
+        .filter(([lat, lng]) => !isNaN(lat) && !isNaN(lng));
+}
+
+function gzAddDrawn(points) {
     const name = tf('gz_drawn_name', ++gzDrawCounter);
-    return gzCreateItem({
-        spec,
-        name,
-        fullName: name,
-        kind: 'drawn',
-        osmKey: spec,
-        feature: turf.polygon([ring]),
-    });
+    return gzCreateItem({ name, fullName: name, kind: 'drawn', ...gzDrawnDef(points) });
+}
+
+// Other corners for an area that is there already (gzdraw.js)
+function gzChangeDrawn(item, points) {
+    gzOsmKeys.delete(item.osmKey);
+    Object.assign(item, gzDrawnDef(points));
+    gzOsmKeys.add(item.osmKey);
+    gzDrawItem(item);
 }
 
 // ── OSM boundary by id (restoring a saved map) ────────────────────────────────
@@ -286,17 +314,24 @@ function gzRenderEntry(item) {
                 ? `<button class="ghost" data-act="retry" title="${esc(t('route_retry'))}">↻</button>`
                 : ''
         }
+        ${
+            item.kind === 'drawn'
+                ? `<button class="ghost" data-act="edit" title="${esc(t('btn_gz_edit'))}">✏️</button>`
+                : ''
+        }
         <button class="danger" data-act="remove" title="✕">✕</button>
     `;
     el.querySelector('[data-act="remove"]').addEventListener('click', () =>
         removeGameZoneArea(item.id),
     );
+    el.querySelector('[data-act="edit"]')?.addEventListener('click', () => gzDrawStart(item));
     el.querySelector('[data-act="retry"]')?.addEventListener('click', () => gzLoadBoundary(item));
 }
 
 // ── Remove ────────────────────────────────────────────────────────────────────
 function removeGameZoneArea(id) {
     if (!gzItems[id]) return;
+    if (gzDrawEdit === gzItems[id]) gzCancelDraw();
     gzOsmKeys.delete(gzItems[id].osmKey);
     delete gzItems[id];
     document.getElementById('gz-' + id)?.remove();
@@ -307,15 +342,6 @@ function removeGameZoneArea(id) {
 function clearGameZone() {
     gzCancelDraw();
     Object.keys(gzItems).forEach((id) => removeGameZoneArea(Number(id)));
-}
-
-// Abandon a hand-drawn area that is not finished yet
-function gzCancelDraw() {
-    if (!gzDrawing) return;
-    gzDrawing = false;
-    gzDrawPoints = [];
-    gzClearDrawPreview();
-    gzUpdateDrawButton();
 }
 
 // ── Saved-state interface (see state.js) ──────────────────────────────────────
@@ -353,92 +379,10 @@ async function gzAddFromSpec(spec) {
         if (isNaN(lat) || isNaN(lng) || !(km > 0)) return;
         gzAddCircle(lat, lng, km, nameParts.join(','));
     } else if (spec.startsWith('d:')) {
-        const points = body
-            .split(';')
-            .map((pair) => pair.split(',').map(parseFloat))
-            .filter(([lat, lng]) => !isNaN(lat) && !isNaN(lng))
-            .map(([lat, lng]) => ({ lat, lng }));
+        const points = gzDrawnPoints(spec);
         if (points.length >= 3) gzAddDrawn(points);
     }
 }
-
-// ── Draw a custom area ────────────────────────────────────────────────────────
-// Alternative to geocoded places: click at least three points on the map,
-// then press the button again to close the polygon.
-let gzDrawing = false;
-let gzDrawPoints = [];
-let gzDrawPreview = [];
-let gzDrawCounter = 0;
-
-function gzUpdateDrawButton() {
-    const btn = document.getElementById('gzDrawBtn');
-    if (gzDrawing) {
-        btn.textContent = tf('btn_gz_finish', gzDrawPoints.length);
-        btn.classList.add('active');
-    } else {
-        btn.textContent = t('btn_gz_draw');
-        btn.classList.remove('active');
-    }
-}
-
-function gzClearDrawPreview() {
-    gzDrawPreview.forEach((l) => map.removeLayer(l));
-    gzDrawPreview = [];
-}
-
-function toggleGzDraw() {
-    if (!gzDrawing) {
-        gzDrawing = true;
-        gzDrawPoints = [];
-        gzUpdateDrawButton();
-        setStatus(t('status_gz_draw'), 'loading');
-        closeSheetForMap();
-        return;
-    }
-
-    // Second press: finish with ≥3 points, cancel otherwise
-    const points = gzDrawPoints;
-    gzDrawing = false;
-    gzDrawPoints = [];
-    gzClearDrawPreview();
-    gzUpdateDrawButton();
-
-    if (points.length < 3) {
-        setStatus(t('status_gz_draw_cancelled'), '');
-        return;
-    }
-
-    const item = gzAddDrawn(points);
-    setStatus(tf('status_gz_added', item.name), 'ok');
-    updatePermalink();
-}
-
-function gzHandleClick(e) {
-    if (!gzDrawing) return false;
-    gzDrawPoints.push(e.latlng);
-
-    const vertex = L.circleMarker(e.latlng, {
-        radius: 5,
-        color: '#fff',
-        weight: 2,
-        fillColor: '#3fb950',
-        fillOpacity: 1,
-    }).addTo(map);
-    gzDrawPreview.push(vertex);
-
-    if (gzDrawPoints.length > 1) {
-        const line = L.polyline([gzDrawPoints.at(-2), gzDrawPoints.at(-1)], {
-            color: '#3fb950',
-            weight: 2.5,
-            dashArray: '6 5',
-        }).addTo(map);
-        gzDrawPreview.push(line);
-    }
-
-    gzUpdateDrawButton();
-    return true;
-}
-addMapClickHook(gzHandleClick);
 
 // Trigger add on Enter in the place field
 document.getElementById('gzInput').addEventListener('keydown', (e) => {

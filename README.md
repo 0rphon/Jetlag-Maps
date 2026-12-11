@@ -26,14 +26,14 @@ Open the page, enter the game's password, and the screen is the map. Two chips a
 
 1. **Ask a question** lists the categories of your game size and the questions in each. A row tells you your own side of the question where there is one – your nearest museum, your distance to the coast – and how often it has been asked already, since asking again costs more.
 2. Pick one and its card is on the map: the sentence to ask, what it is measured from, its outline on the map, what the hider draws for it and how long they have.
-3. **Ask** copies the text for the hider – the sentence and whatever they need to answer it – and starts the answer clock.
+3. **Ask** copies the text for the hider – the sentence and whatever they need to answer it: your nearest museum, your distance to the border, and for Radar, Thermometer and Tentacles the coordinates of where you are – and starts the answer clock.
 4. Tap the **answer** you get. Stations that cannot be the hider's are ruled out, and the part of the map where the hider cannot be is shaded. _Veto_ and _Can't answer_ are noted the same way; for _Randomize_ the app draws the replacement question of the same category.
 
 The app tells you what an answer ruled out once you have it. It never tells you what a question _would_ do, or which one to ask: that is yours to work out, as it is with a paper map.
 
-Where you are is the phone's location, or a **pin** you drop on the map or on a station. A location that is a few minutes old (you are underground) is labelled as such.
+Where you are is the phone's location, or a **pin** you drop on the map or on a station. A location that is a few minutes old (you are underground) is labelled as such. The pin belongs to its round: it is gone with a new round, and when the game ends or you leave it.
 
-Everything asked is on the **Questions** page. An answer can be corrected, a question hidden on the map or deleted. On the map an answered question is only the line it cut the map with and the shading behind it; **Go to it** jumps to one and shows where it was asked from until you tap the map. If the answers contradict each other and no station fits them all, the app says so.
+Everything asked is on the **Questions** page. An answer can be corrected, a question hidden on the map or deleted. On the map an answered question is only the line it cut the map with and the shading behind it. **Go to it** jumps to one, marks where it was asked from and opens a popup with what it was: the question, the answer, what it ruled out, the coordinates. Tap beside the popup to put it away and keep the marks; tap once more and they are gone, too. If the answers contradict each other and no station fits them all, the app says so.
 
 ### Which questions it knows
 
@@ -54,7 +54,7 @@ A few questions cannot be read off a map – the street or path, the landmass, s
 
 The **Stations** page lists what is still possible and what is ruled out, and by which question. Tap a station, in the list or on the map, for its lines, its hiding zone and its coordinates; from there you can **rule it out by hand**, put it back, or say **we are here** to ask the next question from it. Tap beside the popup to put it away and keep the hiding zone on the map; tap once more to let go of the station.
 
-What counts as a museum or a park comes from OpenStreetMap, and will not always match the maps app the hider uses. On the **More** page each kind of place can be shown on the map and listed, a place can be marked as **doesn't count**, and a **missing place added** with a tap. Both corrections apply to every question, also the ones already answered, and reach every seeker.
+What counts as a museum or a park comes from OpenStreetMap, and will not always match the maps app the hider uses. On the **More** page each kind of place can be shown on the map and listed, a place can be marked as **doesn't count**, and a **missing place added** with a tap. Both corrections apply to every question, also the ones already answered, and reach every seeker – and the hider's page, so both sides answer by the same places.
 
 ### The round and the curses
 
@@ -64,15 +64,27 @@ Curses that change what may be asked are kept track of here, too: blocked questi
 
 ## For hiders
 
-Hiders need no password. Opening the page without joining shows the **map of the running game** – play area, lines, stations, game size – exactly as the game was started, and nothing the seekers have asked or worked out. Tapping a station says whether it is inside the play area and gives its exact coordinates to copy.
+Hiders need no password. Opening the page without joining shows the **map of the running game** – play area, lines, stations, game size, and the places the seekers struck off or added – and nothing the seekers have asked or worked out. Tapping a station says whether it is inside the play area and gives its exact coordinates to copy.
+
+The **Hider** page says what that map has to say about the spot you stand on, so that you can answer a question without measuring on a map:
+
+- **My hiding zone** – choose your station, and the page says how far you are from it and whether that is inside its hiding zone (by the plain radius of the rulebook), with the lines that stop there and the length of its name. The zone stays drawn on the map.
+- **The seekers** – your distance to them, for Radar, Thermometer and Tentacles. Paste the question they sent (it carries their coordinates) or tap the map where they are; a thermometer gives two distances, to where they started and to where they arrived.
+- **My nearest places** – the nearest place of every kind the questions ask about, with its distance. A kind opens into the next-nearest ones, for Tentacles.
+- **Divisions I am in** and **my distance to borders and lines** – the administrative divisions of the game, the borders, the coast, the nearest water and high-speed line.
+
+It is worked out with the same code and the same map data as the seekers' side of a question, so the two agree. These are facts about where you are; the page does not say where an answer would be a different one, or where to stand.
+
+**Where you are stays on your phone.** Your position, your station and the seekers' spots you enter are never sent to the server: the page loads the data of the whole map, the same for everyone, and does the measuring itself. A test opens the page on two phones in different places and checks that both asked the server for exactly the same things. (The map tiles around you come from the map's tile server, as in any map app.) A phone that has joined the game as a seeker has to _Leave_ it (Game page) to get the hider's page.
 
 ## Making a map
 
 A game is played on a saved map, built in the **🛠 Map maker**:
 
 - **City**, found by name.
-- **Game size** – small, medium or large. It decides the questions, the hiding period, the size of the hiding zone and the time for photos.
-- **Play area** – boundaries found by name, circles, or an outline you draw; several add up. What lies outside is shaded, and lines and stations out there are grey.
+- **Game size** – small, medium or large. It decides the questions, the hiding period, the size of the hiding zone and the time for photos. The size that suits the map by the rulebook's rule of thumb – how big the play area is, how many stations it has – is marked with a ★; the choice stays yours.
+- **Play area** – boundaries found by name, circles, or an outline you draw; several add up. What lies outside is shaded – a little darker than what the answers rule out, so the edge of the map stays visible – and stations out there are grey. A line that runs on out of the play area turns grey after its last station inside, not at the border.
+- **Drawing an area** – tap the corners on the map; the buttons (_Done_, _Undo_, _Cancel_) are in a bar on the map. Drag a corner to move it, tap it and press _Delete_ to remove it, and use the small dot in the middle of a side for a corner in between. The ✏️ of a drawn area in the list brings its corners back to change them.
 - **Transit lines** – typed by number, or ticked in a list of all rail lines of the city (subway, S-Bahn or light rail, tram, regional and long-distance trains). Each station is a dot; stops of several lines that belong together are one station.
 - **Administrative divisions** – OpenStreetMap numbers its levels differently in every country, so the map records which level is the game's 1st to 4th division. The app proposes them and shows the names so you can check.
 
@@ -100,7 +112,7 @@ Settings go in an optional `.env` next to `docker-compose.yml`:
 
 **Who can do what.** There are no accounts. The password protects the questions and answers of the running game, and nothing else: the game's map, the saved maps and the reset are open to anyone who can reach the site. Anyone can reset the game by typing its name into a confirmation box (the old game is moved to `archive/`, the saved maps stay). If that matters, put the site behind something you trust – your LAN, a VPN, a tunnel with access rules.
 
-**What is fetched when a map is saved:** the city's rail lines and every line on the map; sixteen kinds of places and features the questions ask about, for the play area; the administrative divisions and the national border; the names of the city and of the play area's boundaries in both languages. The map maker shows the progress and retries what fails, and the server keeps going when the page is closed. This is done for areas up to 25,000 km², about a metropolitan region; for anything larger only the lines and boundaries are prepared. Map tiles are not cached: phones load them from the tile servers.
+**What is fetched when a map is saved:** the city's rail lines and every line on the map; sixteen kinds of places and features the questions ask about, for the play area; the administrative divisions and the national border; the names of the city and of the play area's boundaries. The map maker shows the progress and retries what fails, and the server keeps going when the page is closed. This is done for areas up to 25,000 km², about a metropolitan region; for anything larger only the lines and boundaries are prepared. Map tiles are not cached: phones load them from the tile servers.
 
 **Behind a CDN.** The page is never cached, and it refers to each of its scripts and style sheets by a hash of the content, so an update reaches every phone complete on the next load – also through a proxy that holds on to `.js` and `.css` files, as Cloudflare does by default. If the app cannot start, it says why and offers to retry instead of showing an empty map.
 
@@ -122,7 +134,7 @@ The front end is plain HTML, CSS and scripts – no framework, no build step –
 
 ```text
 index.html, style.css   the page and its styles (phone first)
-langs/                  en.js, de.js – every text of the app
+langs/en.js             every text of the app
 js/
   questions.js          the questions: categories, game sizes, costs, kinds of places
   qengine.js            what an answer means for a station and for the map
@@ -130,9 +142,10 @@ js/
   qgame.js, qui.js      the questions of the running game and their screens
   qpaint.js             shading and outlines on the canvas
   round.js              the clocks, the results, the curses
+  hiderfacts.js, hider.js   what the map says about a hider's spot, and the hider's page
   stations.js, places.js, divisions.js
   busroutes.js, routestops.js, routecatalog.js, routepicker.js   transit lines and stations
-  gamezone.js, zoneindex.js                                      the play area
+  gamezone.js, gzdraw.js, zoneindex.js                           the play area, drawing one by hand
   mapcanvas.js, mapgeom.js, geo.js                               drawing and geometry
   state.js, statemerge.js, game.js, maker.js, modes.js, prefetch.js, api.js   state, sync, modes
 server/                 the Rust server
@@ -150,8 +163,8 @@ npm run format       # Prettier
 ```
 
 - A **kind of place** is one entry in `Q_PLACES` and a **question** one entry in `Q_LIST` (both in `js/questions.js`). A question of an existing type needs nothing else but its texts.
-- **Texts** are in `langs/en.js` and `langs/de.js` under the same keys; a test fails when a key is missing in one language or unused. Another language is one more file there and a button in the language picker.
-- Keep the app what the notice at the top says it is. Features that play the game for the seekers – suggesting questions, previewing answers, rolling dice – do not belong in it.
+- **Texts** are in `langs/en.js`, one key each; a test fails when the app asks for a key that is not there, or when one is no longer used.
+- Keep the app what the notice at the top says it is. Features that play the game for the seekers – suggesting questions, previewing answers, rolling dice – do not belong in it. The hider's page states facts about where the hider is and keeps that on the phone: nothing in it may put a position into a request.
 
 ## Credits and licence
 

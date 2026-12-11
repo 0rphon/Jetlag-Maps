@@ -1,8 +1,8 @@
 'use strict';
 
-// The two languages have to say the same things, and everything the app asks
-// for has to be there – a missing text shows up as its bare key on a phone in
-// the middle of a game.
+// Everything the app asks for has to be there – a missing text shows up as its
+// bare key on a phone in the middle of a game – and nothing that is not asked
+// for any more.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -12,16 +12,15 @@ const vm = require('node:vm');
 const { Q_LIST, Q_CATEGORY_KEYS, Q_PLACE_KEYS } = require('../../js/questions.js');
 
 const root = path.join(__dirname, '..', '..');
-function loadLang(file, name) {
+function loadTexts() {
     const context = {};
     vm.runInNewContext(
-        fs.readFileSync(path.join(root, 'langs', file), 'utf8') + `;this.out = ${name};`,
+        fs.readFileSync(path.join(root, 'langs', 'en.js'), 'utf8') + ';this.out = LANG;',
         context,
     );
     return context.out;
 }
-const EN = loadLang('en.js', 'LANG_EN');
-const DE = loadLang('de.js', 'LANG_DE');
+const EN = loadTexts();
 
 const jsFiles = fs.readdirSync(path.join(root, 'js')).filter((f) => f.endsWith('.js'));
 const js = jsFiles
@@ -88,25 +87,10 @@ function literalKeys() {
 
 const quotedWords = new Set([...js.matchAll(/'([A-Za-z0-9_]+)'/g)].map((m) => m[1]));
 
-test('English and German have exactly the same texts', () => {
-    const en = Object.keys(EN).sort();
-    const de = Object.keys(DE).sort();
-    assert.deepEqual(
-        en.filter((key) => !(key in DE)),
-        [],
-        'missing in German',
-    );
-    assert.deepEqual(
-        de.filter((key) => !(key in EN)),
-        [],
-        'missing in English',
-    );
-    for (const key of en) {
-        assert.equal(typeof EN[key], 'string', key);
-        assert.ok(EN[key].length && DE[key].length, key);
-        // the same placeholders in both
-        const holes = (text) => [...new Set(text.match(/\{\d\}/g) ?? [])].sort().join();
-        assert.equal(holes(DE[key]), holes(EN[key]), `placeholders of ${key}`);
+test('every text is a text', () => {
+    for (const [key, text] of Object.entries(EN)) {
+        assert.equal(typeof text, 'string', key);
+        assert.ok(text.length, key);
     }
 });
 

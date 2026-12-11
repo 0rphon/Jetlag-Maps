@@ -26,6 +26,35 @@ const Q_ANSWER_MIN = 5;
 const qSizeOf = (size) => (Object.hasOwn(Q_SIZES, size) ? size : Q_DEFAULT_SIZE);
 const qZoneRadius = (size) => Q_SIZES[qSizeOf(size)].zoneMiles * Q_MILE;
 
+// ── Which size suits a map ────────────────────────────────────────────────────
+// The rulebook's rule of thumb, by the stations of a map and by the size of
+// its play area: from the first number on a game is medium, from the second
+// one large.
+const Q_SIZE_GUIDE = { stations: [100, 500], sqMiles: [100, 1000] };
+const Q_SQ_MILE_KM2 = (Q_MILE / 1000) ** 2;
+
+// Where a value lies on such a scale: below 1 small, 1 … 2 medium, from 2 on
+// large – counted the way the scale itself counts, in factors
+const qSizeStep = (value, [medium, large]) =>
+    1 + Math.log(value / medium) / Math.log(large / medium);
+const qSizeAt = (step) => (step < 1 ? 'S' : step < 2 ? 'M' : 'L');
+
+// areaKm2: the play area; stations: how many the map has. 0 = not known yet.
+// → { size, byArea, byStations }: 'S' | 'M' | 'L', or null where nothing is
+// known. Where the two disagree, size is the middle of them: a map far into
+// "large" by its area and just short of "medium" by its stations is medium.
+function qSuggestSize(areaKm2, stations) {
+    const area = areaKm2 > 0 ? qSizeStep(areaKm2 / Q_SQ_MILE_KM2, Q_SIZE_GUIDE.sqMiles) : null;
+    const count = stations > 0 ? qSizeStep(stations, Q_SIZE_GUIDE.stations) : null;
+    const known = [area, count].filter((step) => step !== null);
+    const middle = known.reduce((sum, step) => sum + step, 0) / known.length;
+    return {
+        size: known.length ? qSizeAt(middle) : null,
+        byArea: area === null ? null : qSizeAt(area),
+        byStations: count === null ? null : qSizeAt(count),
+    };
+}
+
 // ── Categories ────────────────────────────────────────────────────────────────
 // draw / keep: the cards the hider gets for an answer ("draw 3, keep 1")
 // answers:     what the hider can say; null = it depends on the question
@@ -446,6 +475,9 @@ if (typeof module !== 'undefined') {
         Q_ADMIN_LEVELS,
         qSizeOf,
         qZoneRadius,
+        Q_SIZE_GUIDE,
+        Q_SQ_MILE_KM2,
+        qSuggestSize,
         qDef,
         qAvailable,
         qAnswerMinutes,
