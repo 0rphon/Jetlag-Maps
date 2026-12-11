@@ -16,11 +16,26 @@ Jetlag Maps is a small web app you host yourself. One game runs on it at a time,
 
 Inspired by [cniehaus/hideandseek-map](https://github.com/cniehaus/hideandseek-map), where the idea of a map for this game comes from.
 
-**Contents:** [For seekers](#for-seekers) · [For hiders](#for-hiders) · [Making a map](#making-a-map) · [Hosting it](#hosting-it) · [How it works](#how-it-works) · [Working on it](#working-on-it) · [Credits and licence](#credits-and-licence)
+**Contents:** [Getting around](#getting-around) · [For seekers](#for-seekers) · [For hiders](#for-hiders) · [Making a map](#making-a-map) · [Hosting it](#hosting-it) · [How it works](#how-it-works) · [Working on it](#working-on-it) · [Credits and licence](#credits-and-licence)
+
+## Getting around
+
+The app opens on a start screen with two buttons:
+
+- **Make** is the map maker, where the maps are built that games are played on.
+- **Play** is the game. If none is running, it asks for a map, a name and a password and starts one. If one is running, it asks **Hider or seeker?**
+
+```
+start screen ─┬─ Make ────────────────────── map maker
+              └─ Play ─ Hider or seeker? ─┬─ seeker   (the game's password)
+                                          └─ hider    (no password)
+```
+
+Map maker, seeker and hider are three separate things, each with its own pages, and each has the same way back: the **‹** chip in the top left corner of the map (also on the _Game_ page, or _Setup_ in the map maker). It goes one step up – from the game to _Hider or seeker?_, from the map maker to the start screen. A phone remembers where it was, so opening the page again is the same seeker in the same game; going back is how you change sides. The game's password stays on the phone, so a seeker who looks at the hider's page and comes back is not asked for it again.
 
 ## For seekers
 
-Open the page, enter the game's password, and the screen is the map. Two chips at the top show how many **stations are still possible** and the **clock** of the round. The bar at the bottom opens _Questions_, _Stations_, _Game_ and _More_ as a sheet over the map; on a wide screen they are a column beside it.
+Choose **Play**, then **Seeker**, enter the game's password, and the screen is the map. Beside the way back, two chips at the top show how many **stations are still possible** and the **clock** of the round. The bar at the bottom opens _Questions_, _Stations_, _Game_ and _More_ as a sheet over the map; on a wide screen they are a column beside it.
 
 ### Keeping track of a question
 
@@ -31,7 +46,7 @@ Open the page, enter the game's password, and the screen is the map. Two chips a
 
 The app tells you what an answer ruled out once you have it. It never tells you what a question _would_ do, or which one to ask: that is yours to work out, as it is with a paper map.
 
-Where you are is the phone's location, or a **pin** you drop on the map or on a station. A location that is a few minutes old (you are underground) is labelled as such. The pin belongs to its round: it is gone with a new round, and when the game ends or you leave it.
+Where you are is the phone's location, or a **pin** you drop on the map or on a station. A location that is a few minutes old (you are underground) is labelled as such. The pin belongs to its round: it is gone with a new round, and when the game ends or you go back out of it.
 
 Everything asked is on the **Questions** page. An answer can be corrected, a question hidden on the map or deleted. On the map an answered question is only the line it cut the map with and the shading behind it. **Go to it** jumps to one, marks where it was asked from and opens a popup with what it was: the question, the answer, what it ruled out, the coordinates. Tap beside the popup to put it away and keep the marks; tap once more and they are gone, too. If the answers contradict each other and no station fits them all, the app says so.
 
@@ -66,7 +81,7 @@ So are the two curses of the expansion pack that change the **hiding zone**: _Pr
 
 ## For hiders
 
-Hiders need no password. Opening the page without joining shows the **map of the running game** – play area, lines, stations, game size, and the places the seekers struck off or added – and nothing the seekers have asked or worked out. Tapping a station says whether it is inside the play area and gives its exact coordinates to copy.
+Choose **Play**, then **Hider**: no password. You get the **map of the running game** – play area, lines, stations, game size, and the places the seekers struck off or added – and nothing the seekers have asked or worked out. Tapping a station says whether it is inside the play area and gives its exact coordinates to copy.
 
 The **Hider** page says what that map has to say about the spot you stand on, so that you can answer a question without measuring on a map:
 
@@ -77,11 +92,11 @@ The **Hider** page says what that map has to say about the spot you stand on, so
 
 It is worked out with the same code and the same map data as the seekers' side of a question, so the two agree. These are facts about where you are; the page does not say where an answer would be a different one, or where to stand.
 
-**Where you are stays on your phone.** Your position, your station and the seekers' spots you enter are never sent to the server: the page loads the data of the whole map, the same for everyone, and does the measuring itself. A test opens the page on two phones in different places and checks that both asked the server for exactly the same things. (The map tiles around you come from the map's tile server, as in any map app.) A phone that has joined the game as a seeker has to _Leave_ it (Game page) to get the hider's page.
+**Where you are stays on your phone.** Your position, your station and the seekers' spots you enter are never sent to the server: the page loads the data of the whole map, the same for everyone, and does the measuring itself. A test opens the page on two phones in different places and checks that both asked the server for exactly the same things. (The map tiles around you come from the map's tile server, as in any map app.) A phone that was a seeker's can become a hider's – the ‹ chip leads back to _Hider or seeker?_ – and the hider's pages show nothing of what the seekers asked.
 
 ## Making a map
 
-A game is played on a saved map, built in the **🛠 Map maker**:
+A game is played on a saved map. **Make** on the start screen opens the map maker:
 
 - **City**, found by name.
 - **Game size** – small, medium or large. It decides the questions, the hiding period, the size of the hiding zone and the time for photos. The size that suits the map by the rulebook's rule of thumb – how big the play area is, how many stations it has – is marked with a ★; the choice stays yours.

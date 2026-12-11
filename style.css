@@ -81,6 +81,98 @@ body.mode-boot #hud {
     visibility: hidden;
 }
 
+/* The start screens are all there is while they are up */
+body.mode-home #sheet,
+body.mode-home #tabbar,
+body.mode-home #topbar,
+body.mode-home #hud,
+body.mode-home #map {
+    visibility: hidden !important;
+}
+
+/* ── The start screens: make or play – hider or seeker ───────────────────── */
+#home {
+    position: fixed;
+    inset: 0;
+    z-index: 1400;
+    display: grid;
+    place-items: center;
+    padding: calc(var(--safe-t) + 16px) 16px calc(var(--safe-b) + 16px);
+    overflow-y: auto;
+    background: var(--bg);
+}
+
+#home[hidden] {
+    display: none;
+}
+
+#homeCard {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    width: min(100%, 440px);
+}
+
+#homeCard h1 {
+    margin: 0;
+    font-size: 28px;
+    line-height: 1.2;
+}
+
+.home-sub {
+    margin: 0 0 8px;
+    color: var(--muted);
+}
+
+.home-back {
+    align-self: flex-start;
+}
+
+.home-choice {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 16px;
+    border-radius: 14px;
+    background: var(--card);
+    text-align: left;
+}
+
+.home-choice:hover,
+.home-choice:focus-visible {
+    border-color: var(--accent);
+}
+
+.home-icon {
+    flex: none;
+    font-size: 34px;
+    line-height: 1;
+}
+
+.home-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.home-text > b {
+    font-size: 20px;
+}
+
+.home-text > span {
+    color: var(--muted);
+    font-weight: 400;
+}
+
+.home-text > span b {
+    color: var(--text);
+}
+
+.home-end {
+    align-self: center;
+    margin-top: 12px;
+}
+
 /* ── Starting (index.html: start-up watch) ───────────────────────────────── */
 /* Where the tab bar will be: a sign of life … */
 #boot {
@@ -472,14 +564,55 @@ body.drawing:not(.sheet-open) .leaflet-bottom {
 }
 
 .chip {
+    flex: none;
     min-height: 40px;
     padding: 6px 12px;
+    white-space: nowrap;
     border: 1px solid var(--border);
     border-radius: 20px;
     background: rgba(22, 27, 34, 0.94);
     font-weight: 650;
     font-variant-numeric: tabular-nums;
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+}
+
+/* The way back, with the mode it leads out of (js/modes.js) */
+#chipMode {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+#chipMode[hidden] {
+    display: none;
+}
+
+.chip-back {
+    color: var(--muted);
+    font-size: 18px;
+    line-height: 1;
+}
+
+.chip-icon {
+    display: none;
+}
+
+/* A seeker's phone has the stations and the clock up there as well */
+@media (max-width: 520px) {
+    body.in-game #chipMode .chip-icon {
+        display: inline;
+    }
+
+    body.in-game #chipMode .chip-label {
+        display: none;
+    }
+}
+
+@media (max-width: 380px) {
+    .chip {
+        padding: 6px 9px;
+        font-size: 14px;
+    }
 }
 
 #chipClock[data-phase='none'] {
@@ -912,26 +1045,29 @@ body.sheet-full #sheet {
     margin-bottom: 0;
 }
 
-.mode-switch {
+/* Which mode this is, and the way back (js/modes.js) */
+.mode-bar {
     display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
     margin-bottom: 10px;
-    border: 1px solid var(--border);
-    border-radius: 10px;
+}
+
+.mode-now {
+    min-width: 0;
     overflow: hidden;
-}
-
-.mode-switch button {
-    flex: 1;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
     color: var(--muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
-.mode-switch button.active {
-    background: var(--raised);
+.mode-now b {
     color: var(--text);
-    font-weight: 650;
+}
+
+.mode-bar button {
+    flex: none;
 }
 
 /* ── Tabs ────────────────────────────────────────────────────────────────── */

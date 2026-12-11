@@ -4,55 +4,78 @@
 // The server holds at most ONE game. Whoever starts it picks a saved map
 // (maker.js), a name and a password; everyone who enters the password works
 // on the same map, which is stored on the server and synced live between
-// their devices. Anyone can reset the game without the password by typing its
+// their devices. Anyone can end the game without the password by typing its
 // name into a confirmation dialog (like deleting a repository on GitHub).
 //
-// The password is for the seekers. Without it, play mode is the lobby: it
-// shows the map the game is played on – play area, lines, stations, the size
-// of the game, the places the players corrected, but none of the questions
-// and answers – so the hiders can check that their station lies inside the
-// play area, see how big its hiding zone is, and look up what they need for
-// their answers (hider.js). From there a game is joined, started or reset.
+// A device plays as one of two (chosen on the start screen, modes.js):
+//   seeker – has entered the password and is in the game
+//   hider  – needs none: it gets the map the game is played on – play area,
+//            lines, stations, the size of the game, the places the players
+//            corrected, but none of the questions and answers – to check
+//            that a station lies inside the play area, see how big its
+//            hiding zone is, and look up what the answers need (hider.js)
 
-let gameInfo = null; // { id, name } of the game this device has joined
+let gameInfo = null; // { id, name } of the game this device has joined as a seeker
 let serverGame = null; // the game running on the server, joined or not
 let gameBase = null; // the server state this device last saw …
 let gameBaseVersion = 0; // … and its version number
 let gameSync = 'ok'; // 'ok' | 'saving' | 'offline'
-// The game map on screen in the lobby: { id, version }, null without one
+// The game map on a hider's screen: { id, version }, null without one
 let lobbyMap = null;
-let _gateOpen = false;
 
 const LAST_MAP_KEY = 'hs.lastMap';
-// The game this device has been asked "seeker or hider?" for. Asked once per
-// game – a hider must not get the password dialog on every reload.
-const GATE_SEEN_KEY = 'hs.gateSeen';
-const gateSeen = (gameId) => localStorage.getItem(GATE_SEEN_KEY) === gameId;
-const markGateSeen = (gameId) => localStorage.setItem(GATE_SEEN_KEY, gameId);
 
-// ── Enter play mode ───────────────────────────────────────────────────────────
-async function enterPlay() {
-    await refreshServerStatus();
-    await withStateLock(async () => {
-        appMode = 'play';
-        gameInfo = null;
-        gameBase = null;
-        lobbyMap = null;
-        clearScratch();
-        renderGamePanel();
-    });
-
-    // Stored token still valid → straight into the game
-    if (serverGame && apiToken() && (await gameEnter())) return;
-    await enterLobby();
-    showLanding();
-    if (serverGame && !gateSeen(serverGame.id)) showGameGate();
+// ── Back in the game this device was in (start-up) ────────────────────────────
+// As what it was there; a game it has no role in yet asks "hider or seeker".
+async function resumePlay() {
+    const role = serverGame ? roleIn(serverGame.id) : null;
+    if (role === 'seeker' && apiToken() && (await gameEnter())) return;
+    if (role === 'hider') return enterHider();
+    await enterHome('role');
 }
 
-// ── The lobby: the map of the running game, without the game ──────────────────
+// ── "Hider" on the start screen ───────────────────────────────────────────────
+function playAsHider() {
+    return modeChange(async () => {
+        if (!serverGame) return;
+        modeRemember('play');
+        roleRemember(serverGame.id, 'hider');
+        await enterHider();
+    });
+}
+
+// ── "Seeker" on the start screen ──────────────────────────────────────────────
+// A device that has the password already is let in; the others are asked.
+async function playAsSeeker() {
+    if (_modeBusy || !serverGame || appMode !== 'home') return;
+    let joined = false;
+    if (apiToken()) {
+        await modeChange(async () => {
+            joined = await gameEnter();
+        });
+        if (!joined) homeRender(); // (what it had is no longer good)
+    }
+    if (!joined) joined = (await seekerPasswordDialog()) === 'joined';
+    if (joined && inGame()) {
+        modeRemember('play');
+        roleRemember(gameInfo.id, 'seeker');
+    }
+}
+
+// ── The hider's view: the map of the running game, without the game ───────────
 // Needs no password (GET /api/game/map holds no questions and no answers).
-// Without a game there is nothing to show and the map is empty.
-async function enterLobby() {
+async function enterHider() {
+    const entering = appMode !== 'play' || inGame();
+    if (entering) {
+        await withStateLock(async () => {
+            appMode = 'play';
+            gameInfo = null;
+            gameBase = null;
+            lobbyMap = null;
+            clearScratch();
+            renderGamePanel();
+        });
+    }
     let shown = null;
     let target = normaliseState({});
     if (serverGame) {
@@ -71,8 +94,10 @@ async function enterLobby() {
         if (appMode !== 'play' || inGame()) return; // joined meanwhile
         // another game than the one that was shown: nothing of the old one stays
         if (lobbyMap?.id !== shown?.id) clearScratch();
+        const found = lobbyMap === null && shown !== null;
         lobbyMap = shown;
         renderGamePanel();
+        if (entering || found) showLanding();
         const hasView = restoreView();
         await applyStateLocked(target, { fit: !hasView });
         if (shown && !hasView && gameZoneActive()) gzFitZone();
@@ -92,11 +117,12 @@ async function gameEnter() {
         if (r.status === 401) apiSetToken(null);
         return false;
     }
-    if (appMode !== 'play') return false;
+    if (appMode === 'maker') return false; // (went elsewhere meanwhile)
 
     await withStateLock(async () => {
         // (what this device had on the map as a hider is not the seekers')
         clearScratch();
+        appMode = 'play';
         gameInfo = { id: r.data.id, name: r.data.name };
         lobbyMap = null;
         serverGame = { ...(serverGame ?? {}), id: r.data.id, name: r.data.name };
@@ -202,18 +228,18 @@ async function gamePollLoop(gameId) {
     }
 }
 
-// ── The joined game is gone (reset) or the token no longer fits ───────────────
+// ── The joined game is gone (ended) or the token no longer fits ───────────────
+// Back to the start: to "hider or seeker" if a game is running, else to the
+// start screen.
 async function gameLost(kind, { silent = false } = {}) {
     if (!inGame()) return;
-    clearScratch();
     gameInfo = null;
     gameBase = null;
     apiSetToken(null);
-    renderGamePanel();
+    roleRemember(null);
     await refreshServerStatus();
-    renderGamePanel();
-    await enterLobby();
-    showLanding();
+    await enterHome(serverGame ? 'role' : 'start');
+    if (appMode === 'home' && homeScreen === 'start') modeRemember(null);
 
     if (!silent) {
         await infoDialog(
@@ -221,49 +247,46 @@ async function gameLost(kind, { silent = false } = {}) {
             esc(t(kind === 'reset' ? 'game_was_reset' : 'game_token_invalid')),
         );
     }
-    if (serverGame && appMode === 'play' && !gateSeen(serverGame.id)) showGameGate();
 }
 
-// ── Leave the game on this device (the game itself goes on) ───────────────────
-async function gameLeave() {
-    if (!inGame()) return;
-    await flushState();
-    if (!inGame()) return;
-    markGateSeen(gameInfo.id); // no password dialog right after leaving
-    const name = gameInfo.name;
-    clearScratch();
-    gameInfo = null;
-    gameBase = null;
-    apiSetToken(null);
-    renderGamePanel();
-    await enterLobby();
-    showLanding();
-    setStatus(tf('status_game_left', name), 'ok');
-}
-
-// ── Keep the lobby up to date ─────────────────────────────────────────────────
+// ── Keep up with what happens to the game elsewhere ───────────────────────────
 async function refreshServerStatus() {
     const status = await apiStatus();
     // unreachable – keep the last known status
     if (status) serverGame = status.game ?? null;
 }
 
+// Every 20 seconds, for the devices that are not in the game (those hear of
+// everything through the game itself)
 async function gameWatchStatus() {
-    if (appMode !== 'play' || inGame()) return;
-    const mapsBefore = mapList.length;
+    const watching = () => !_modeBusy && !inGame() && (appMode === 'home' || appMode === 'play');
+    if (!watching()) return;
     await refreshServerStatus();
-    if (!serverGame) await mapsRefresh();
-    if (appMode !== 'play' || inGame()) return;
+    if (!serverGame || appMode === 'home') await mapsRefresh();
+    if (!watching()) return;
 
-    // A game was started or reset elsewhere, or put on another map
+    // The start screens say what there is to play
+    if (appMode === 'home') {
+        if (homeScreen === 'role' && !serverGame && !dialogOpen()) {
+            homeScreen = 'start';
+            modeRemember(null);
+        }
+        return homeRender();
+    }
+
+    // A hider: the game was ended, or another one started in its place
+    const mine = roleIn(serverGame?.id) === 'hider';
+    if (!mine) {
+        return modeChange(async () => {
+            roleRemember(null);
+            await enterHome(serverGame ? 'role' : 'start');
+            if (homeScreen === 'start') modeRemember(null);
+            setStatus(t('status_game_over'), 'ok');
+        });
+    }
+    // … or put on another map (or its map could not be loaded before)
     const shown = lobbyMap ? `${lobbyMap.id}/${lobbyMap.version}` : null;
-    const now = serverGame ? `${serverGame.id}/${serverGame.mapVersion}` : null;
-    if (shown !== now) await enterLobby();
-    else if (mapList.length !== mapsBefore) renderGamePanel();
-    if (appMode !== 'play' || inGame()) return;
-
-    // A new game – ask once whether this device is seeking
-    if (serverGame && !gateSeen(serverGame.id) && !dialogOpen()) showGameGate();
+    if (shown !== `${serverGame.id}/${serverGame.mapVersion}`) await enterHider();
 }
 
 // ── The game panel ────────────────────────────────────────────────────────────
@@ -279,28 +302,15 @@ function renderGamePanel() {
     if (inGame()) {
         el.innerHTML = `
             ${status('', `<b>${esc(gameInfo.name)}</b> · <span id="gameSyncText"></span>`)}
-            <div class="row">
-                <button class="ghost grow" onclick="gameLeave()">${t('btn_game_leave')}</button>
-                <button class="ghost grow" onclick="gameChangeMapDialog()">${t('btn_game_change_map')}</button>
-            </div>
+            <button class="ghost wide" onclick="gameChangeMapDialog()">${t('btn_game_change_map')}</button>
             <button class="ghost game-danger wide" onclick="gameResetDialog()">${t('btn_game_end')}</button>`;
         setGameSync(gameSync);
-    } else if (serverGame) {
+    } else if (appMode === 'play' && serverGame) {
         el.innerHTML = `
             ${status('locked', tf('game_running', `<b>${esc(serverGame.name)}</b>`))}
-            <div class="game-hint">${t(lobbyMap ? 'game_running_hint' : 'game_map_unavailable')}</div>
-            <button class="primary wide" onclick="showGameGate()">${t('btn_game_join')}</button>
-            <button class="ghost game-danger wide" onclick="gameResetDialog()">${t('btn_game_reset')}</button>`;
-    } else if (mapList.length) {
-        el.innerHTML = `
-            ${status('local', t('game_none'))}
-            <div class="game-hint">${t('game_none_hint')}</div>
-            <button class="primary wide" onclick="gameStartDialog()">${t('btn_game_start')}</button>`;
+            <div class="game-hint">${t(lobbyMap ? 'game_running_hint' : 'game_map_unavailable')}</div>`;
     } else {
-        el.innerHTML = `
-            ${status('local', t('game_none'))}
-            <div class="game-hint">${t('game_no_maps_hint')}</div>
-            <button class="primary wide" onclick="setMode('maker')">${t('btn_open_maker')}</button>`;
+        el.innerHTML = '';
     }
 }
 
@@ -334,13 +344,10 @@ async function mapFetch(id) {
 }
 
 // ── Dialog: start a game on a saved map ───────────────────────────────────────
+// (from the start screen, when no game is running – modes.js)
 async function gameStartDialog() {
-    if (appMode !== 'play' || inGame()) return;
-    await mapsRefresh();
-    if (!mapList.length) {
-        renderGamePanel();
-        return;
-    }
+    if (appMode !== 'home') return;
+    if (!mapList.length) return;
     const today = new Date().toISOString().slice(0, 10);
     const choice = mapChoice();
     const suggest = (mapId) => `${mapList.find((m) => m.id === mapId)?.name ?? ''} ${today}`.trim();
@@ -370,6 +377,7 @@ async function gameStartDialog() {
             },
         ],
         okLabel: t('btn_start_confirm'),
+        cancelLabel: t('btn_home_back'),
         onOk: async ({ map: mapId, name, password }) => {
             name = name.trim();
             if (!name) return { error: t('err_name_required') };
@@ -383,17 +391,30 @@ async function gameStartDialog() {
                 timeoutMs: 20000,
             });
             if (r.status === 409) {
+                // started on another device in the meantime: that one is played
                 await refreshServerStatus();
-                renderGamePanel();
+                if (serverGame && appMode === 'home') {
+                    modeRemember('play');
+                    homeScreen = 'role';
+                    homeRender();
+                    setStatus(t('err_game_exists'), 'error');
+                    return true;
+                }
                 return { error: t('err_game_exists') };
             }
             if (r.status !== 201) return { error: apiErrorText(r) };
 
+            // The game is there: on to "hider or seeker". Whoever started it
+            // has its password on this device already.
             apiSetToken(r.data.token);
             localStorage.setItem(LAST_MAP_KEY, mapId);
-            serverGame = { id: r.data.id, name: r.data.name };
-            markGateSeen(r.data.id);
-            if (!(await gameEnter())) return { error: tf('err_generic', 'join') };
+            await refreshServerStatus();
+            serverGame ??= { id: r.data.id, name: r.data.name };
+            if (appMode === 'home') {
+                modeRemember('play');
+                homeScreen = 'role';
+                homeRender();
+            }
             setStatus(tf('status_game_started', name), 'ok');
             return true;
         },
@@ -431,16 +452,12 @@ async function gameChangeMapDialog() {
     });
 }
 
-// ── Dialog: a game is running – seekers enter its password ────────────────────
-// Dismissed, the lobby keeps showing the game's map (for the hiders).
-// Resolves true when the game was joined.
-async function showGameGate() {
-    if (_gateOpen || !serverGame || appMode !== 'play' || inGame()) return false;
-    _gateOpen = true;
+// ── Dialog: the password of the game, for a seeker ────────────────────────────
+// Resolves 'joined' when the game was joined.
+function seekerPasswordDialog() {
+    if (!serverGame || appMode !== 'home') return null;
     const game = serverGame;
-    markGateSeen(game.id);
-
-    const result = await showDialog({
+    return showDialog({
         title: t('gate_title'),
         bodyHtml: `<p>${tf('gate_body', `<b>${esc(game.name)}</b>`)}</p>`,
         fields: [
@@ -452,14 +469,7 @@ async function showGameGate() {
             },
         ],
         okLabel: t('btn_gate_join'),
-        cancelLabel: t('btn_gate_view'),
-        extras: [
-            {
-                label: t('btn_gate_reset'),
-                cls: 'ghost game-danger',
-                onClick: async () => ((await gameResetDialog()) ? 'reset' : undefined),
-            },
-        ],
+        cancelLabel: t('btn_home_back'),
         onOk: async ({ password }) => {
             if (!password) return { error: t('err_password_required') };
             const r = await apiFetch('game/login', {
@@ -469,8 +479,13 @@ async function showGameGate() {
             });
             if (r.status === 401) return { error: t('err_bad_password') };
             if (r.status === 404) {
+                // ended in the meantime
                 await refreshServerStatus();
-                renderGamePanel();
+                if (appMode === 'home' && !serverGame) {
+                    homeScreen = 'start';
+                    modeRemember(null);
+                    homeRender();
+                }
                 return 'gone';
             }
             if (r.status !== 200) return { error: apiErrorText(r) };
@@ -479,9 +494,6 @@ async function showGameGate() {
             return (await gameEnter()) ? 'joined' : { error: tf('err_generic', 'join') };
         },
     });
-
-    _gateOpen = false;
-    return result === 'joined';
 }
 
 // ── Dialog: reset / end the game (no password needed, by design) ──────────────
@@ -489,6 +501,7 @@ async function showGameGate() {
 async function gameResetDialog() {
     await refreshServerStatus();
     if (!serverGame) {
+        if (appMode === 'home') homeScreen = 'start';
         renderGamePanel();
         return false;
     }
@@ -524,10 +537,16 @@ async function gameResetDialog() {
     if (inGame()) {
         await gameLost('reset', { silent: true });
     } else {
+        // (from "hider or seeker": back to the start screen, where a new one
+        // can be started)
+        roleRemember(null);
         await refreshServerStatus();
+        await mapsRefresh();
+        if (appMode === 'home' && !serverGame) {
+            homeScreen = 'start';
+            modeRemember(null);
+        }
         renderGamePanel();
-        // The map of the game goes with it
-        if (appMode === 'play') await enterLobby();
     }
     setStatus(t('status_game_reset'), 'ok');
     return true;

@@ -15,6 +15,8 @@ const {
     reload,
     tab,
     switchMode,
+    home,
+    homeChoice,
     mode,
     dialog,
     state,
@@ -56,14 +58,24 @@ const draftRoute = (page) =>
     page.evaluate(() => JSON.parse(localStorage.getItem('hs.maker'))?.state.route);
 
 // ══ Building a map ════════════════════════════════════════════════════════════
-test('an empty server opens in the map maker; a line gets one dot per station; the unsaved map survives a reload', async ({
+test('"Make" on the start screen opens the map maker; a line gets one dot per station; the unsaved map survives a reload', async ({
     browser,
 }) => {
-    const page = await open(browser);
-    expect(await mode(page)).toBe('maker');
-    await expect(page.locator('.page.active .mode-switch [data-mode="maker"]')).toHaveClass(
-        /active/,
-    );
+    // A first visit: the start screen, and nothing else
+    const page = await open(browser, { mode: 'home' });
+    expect(await mode(page)).toBe('home');
+    await expect(home(page).locator('h1')).toHaveText('Jetlag Maps');
+    await expect(home(page).locator('.home-choice b')).toHaveText(['Make', 'Play']);
+    await expect(homeChoice(page, 'Make')).toContainText('Build the map a game is played on');
+    for (const hidden of ['#tabbar', '#sheet', '#topbar', '#hud']) {
+        await expect(page.locator(hidden)).toBeHidden();
+    }
+    await homeChoice(page, 'Make').click();
+    await page.waitForFunction(() => appMode === 'maker' && !_modeBusy && !applyingState);
+    await expect(home(page)).toBeHidden();
+    // (the way back is in the corner of the map, and on the Setup page)
+    await expect(page.locator('#chipMode .chip-label')).toHaveText('Map maker');
+    await expect(page.locator('.page.active .mode-now')).toHaveText('🛠️ Map maker');
     await expect(page.locator('#mapStatus')).toHaveText('New map – choose a city to begin');
     // Questions, the round and the station count belong to a game
     for (const hidden of ['#tabbar [data-tab="questions"]', '#tabbar [data-tab="game"]', '#hud']) {
@@ -687,7 +699,7 @@ test('a map needs a name and a city before it can be saved', async ({ browser })
 });
 
 // ── Modes ─────────────────────────────────────────────────────────────────────
-test('switching to play and back keeps the unsaved map; the mode is remembered', async ({
+test('going back to the start screen keeps the unsaved map; where a device was is remembered', async ({
     browser,
 }) => {
     const page = await open(browser);
@@ -695,35 +707,44 @@ test('switching to play and back keeps the unsaved map; the mode is remembered',
     await addLine(page, 'U2');
     await expect(lineEntry(page, 'U2')).toContainText('29 stations');
 
-    await switchMode(page, 'play');
-    await expect(page.locator('.page.active .mode-switch [data-mode="play"]')).toHaveClass(
-        /active/,
-    );
-    // Without a game – and without a saved map to start one on – only the lobby
-    await expect(page.locator('#gamePanel')).toContainText('No game is running');
-    await expect(page.locator('#gamePanel')).toContainText('Build one in the map maker');
+    // The way back: the button on the Setup page (or the chip on the map)
+    await tab(page, 'setup');
+    await page
+        .locator('.page.active .mode-bar')
+        .getByRole('button', { name: 'Start screen' })
+        .click();
+    await page.waitForFunction(() => appMode === 'home' && !_modeBusy && !applyingState);
+    // Nothing of the map maker is on the map, or around it
     expect(await state(page)).toMatchObject({ city: '', route: [] });
-    await expectStopDots(page, 0);
-    for (const hidden of [
-        '#tabbar [data-tab="setup"]',
-        '#tabbar [data-tab="questions"]',
-        '#linesCard',
-        '#hud',
-    ]) {
+    for (const hidden of ['#tabbar', '#sheet', '#topbar', '#linesCard', '#hud']) {
         await expect(page.locator(hidden)).toBeHidden();
     }
+    // Without a game – and without a saved map to start one on – "Play" says
+    // so, and leads to making one
+    await expect(homeChoice(page, 'Play')).toContainText(
+        'No game is running, and there is no map to start one on yet.',
+    );
+    await homeChoice(page, 'Play').click();
+    await expect(dialog(page)).toContainText('A game is played on a saved map');
+    await dialog(page).getByRole('button', { name: 'Back' }).click();
+    await expect(homeChoice(page, 'Make')).toBeVisible();
 
-    // Remembered across a reload
+    // Remembered across a reload: the start screen …
     await reload(page);
-    expect(await mode(page)).toBe('play');
-    await expect(page.locator('#gamePanel')).toContainText('No game is running');
+    expect(await mode(page)).toBe('home');
 
-    await page.getByRole('button', { name: /Open the map maker/ }).click();
+    await homeChoice(page, 'Play').click();
+    await dialog(page).getByRole('button', { name: 'Make a map' }).click();
     await page.waitForFunction(() => appMode === 'maker' && !_modeBusy && !applyingState);
     await expect(lineEntry(page, 'U2')).toContainText('29 stations');
     await expect(page.locator('#cityInput')).toHaveValue('Berlin');
     await expect(page.locator('#mapStatus')).toHaveText('New map – not saved yet');
     expect(stack.mock.routeCalls('U2')).toBe(1);
+
+    // … and the map maker
+    await reload(page);
+    expect(await mode(page)).toBe('maker');
+    await expect(lineEntry(page, 'U2')).toContainText('29 stations');
 });
 
 test('without the server the app waits and asks to try again', async ({ browser }) => {
@@ -741,7 +762,8 @@ test('without the server the app waits and asks to try again', async ({ browser 
     await context.unroute('**/api/status');
     await dialog(page).getByRole('button', { name: 'Try again' }).click();
     await ready(page);
-    expect(await mode(page)).toBe('maker');
+    expect(await mode(page)).toBe('home');
+    await expect(home(page).locator('.home-choice b')).toHaveText(['Make', 'Play']);
 });
 
 // ══ What the map shows ════════════════════════════════════════════════════════

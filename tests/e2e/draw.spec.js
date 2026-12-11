@@ -360,11 +360,11 @@ test('on a wide screen the bar is beside the panel; mouse and keyboard do what f
     await expect(bar(page)).toBeHidden();
     expect((await saved(page))[0].length).toBe(3);
 
-    // Switching to the game puts away what was being drawn
+    // Leaving the map maker puts away what was being drawn
     await page.click('#gzDrawBtn');
     await clickMap(page, [52.55, 13.4]);
     await expect(corners(page)).toHaveCount(1);
-    await page.evaluate(() => setMode('play'));
+    await page.evaluate(() => goBack());
     await expect(corners(page)).toHaveCount(0);
     await expect(bar(page)).toBeHidden();
 });

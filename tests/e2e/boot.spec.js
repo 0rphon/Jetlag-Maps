@@ -103,7 +103,7 @@ test('while it starts there is a sign of life, not an empty map', async ({ brows
     release();
     await ready(page);
     await expect(spinner(page)).toBeHidden();
-    await expect(page.locator('#tabbar')).toBeVisible();
+    await expect(page.locator('#home')).toBeVisible(); // the start screen
 });
 
 test('a script that does not arrive: the app says so, and trying again starts it', async ({
@@ -142,8 +142,8 @@ test('a script that does not arrive: the app says so, and trying again starts it
     await Promise.all([page.waitForEvent('load'), retry.click()]);
     await ready(page);
     await expect(card(page)).toBeHidden();
-    await expect(page.locator('#tabbar')).toBeVisible();
-    expect(await mode(page)).toBe('maker');
+    await expect(page.locator('#home')).toBeVisible(); // the start screen
+    expect(await mode(page)).toBe('home');
     d.errors.length = 0; // whatever the half-loaded app tripped over
 });
 
@@ -187,7 +187,7 @@ test("a script that is not the app's may fail without the app caring", async ({ 
     release();
     await ready(page);
     await expect(page.locator('#boot')).toBeHidden();
-    await expect(page.locator('#tabbar')).toBeVisible();
+    await expect(page.locator('#home')).toBeVisible(); // the start screen
     expect(await page.evaluate(() => [bootOver, bootBroken, bootProblems])).toEqual([
         true,
         false,
@@ -269,7 +269,7 @@ test('an error on the way: what it was and where, and a way to reset the device'
         ),
     ).toEqual([null, null, null, 'not ours']);
     expect(await page.evaluate(() => [units, colorMode])).toEqual(['metric', 'default']);
-    expect(await mode(page)).toBe('maker');
+    expect(await mode(page)).toBe('home');
 });
 
 test('the card speaks even when the texts of the app are missing', async ({ browser }) => {

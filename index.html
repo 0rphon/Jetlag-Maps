@@ -169,8 +169,14 @@
       bootShow(); // what went wrong before there was a place to say it
     </script>
 
-    <!-- ════════ ON THE MAP: what is left, the clock, my position ════════ -->
+    <!-- ════════ THE START SCREENS: make or play – hider or seeker (js/modes.js) ════════ -->
+    <div id="home" hidden>
+      <div id="homeCard"></div>
+    </div>
+
+    <!-- ════════ ON THE MAP: the way back, what is left, the clock, my position ════════ -->
     <div id="topbar">
+      <button id="chipMode" class="chip" onclick="goBack()" hidden></button>
       <button id="chipStations" class="chip game-only" onclick="showTab('stations')"></button>
       <button id="chipClock" class="chip game-only" onclick="showTab('game')"></button>
       <span class="spacer"></span>
@@ -206,14 +212,7 @@
       <div id="sheetBody">
         <!-- ──────── Map maker ──────── -->
         <div class="page" data-page="setup">
-          <div class="mode-switch" role="tablist">
-            <button role="tab" data-mode="play" onclick="setMode('play')" data-i18n="mode_play">
-              Play
-            </button>
-            <button role="tab" data-mode="maker" onclick="setMode('maker')" data-i18n="mode_maker">
-              Map maker
-            </button>
-          </div>
+          <div class="mode-bar"></div>
 
           <div class="card" id="makerSection">
             <h2 data-i18n="sec_map">Map</h2>
@@ -309,14 +308,7 @@
 
         <!-- ──────── Play: the game ──────── -->
         <div class="page" data-page="game">
-          <div class="mode-switch" role="tablist">
-            <button role="tab" data-mode="play" onclick="setMode('play')" data-i18n="mode_play">
-              Play
-            </button>
-            <button role="tab" data-mode="maker" onclick="setMode('maker')" data-i18n="mode_maker">
-              Map maker
-            </button>
-          </div>
+          <div class="mode-bar"></div>
 
           <div class="card game-only" id="roundCard"></div>
           <div class="card game-only" id="resultsCard"></div>

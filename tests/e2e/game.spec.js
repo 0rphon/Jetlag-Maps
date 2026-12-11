@@ -26,6 +26,12 @@ const {
     STATIONS,
     startGame,
     joinGame,
+    home,
+    homeChoice,
+    toRole,
+    goBack,
+    asSeeker,
+    asHider,
     synced,
     serverState,
     hud,
@@ -58,10 +64,19 @@ test('start a game on a saved map, join from a second phone with the password, q
 }) => {
     await createMap('Netz', NETWORK_MAP);
     const a = await open(browser, { phone: true });
-    // With a saved map a first visit lands in play mode, on the Game page
+    // A first visit gets the start screen. No game yet: "Play" starts one
+    expect(await mode(a)).toBe('home');
+    await expect(homeChoice(a, 'Play')).toContainText(
+        'No game is running. Start one on a saved map.',
+    );
+    await startGame(a, 'Berlin Test', 'hunter2', { as: null });
+    // The game is there, so the next screen is the one of a running game:
+    // hider or seeker. Whoever started it has its password already
+    await expect(status(a)).toHaveText('Game “Berlin Test” started');
+    await expect(home(a)).toContainText('The game Berlin Test is running.');
+    await expect(homeChoice(a, 'Seeker')).toContainText('This device has the password already.');
+    await asSeeker(a);
     expect(await mode(a)).toBe('play');
-    await expect(a.locator('#gamePanel')).toContainText('No game is running');
-    await startGame(a, 'Berlin Test', 'hunter2');
 
     // A game starts on the map itself: the stations that are left, the round's
     // clock, and the button that asks a question
@@ -69,7 +84,7 @@ test('start a game on a saved map, join from a second phone with the password, q
     await expect(chip(a)).toHaveText('🚉 9 / 9');
     await expect(a.locator('#chipClock')).toContainText('Round');
     await expect(hud(a).getByRole('button', { name: 'Ask a question' })).toBeVisible();
-    await expect(status(a)).toHaveText('Game “Berlin Test” started');
+    await expect(a.locator('#chipMode .chip-label')).toHaveText('Seeker');
 
     // The map of a game is not edited here: no map maker page, no line input
     await expect(a.locator('#tabbar [data-tab="setup"]')).toBeHidden();
@@ -84,13 +99,21 @@ test('start a game on a saved map, join from a second phone with the password, q
     expect((await stack.api('status')).data.game.name).toBe('Berlin Test');
     expect((await stack.api('game/state')).status).toBe(401);
 
-    // Second device: password prompt, wrong password is refused
-    const b = await open(browser, { wait: 'gate', phone: true });
-    await expect(dialog(b)).toContainText('Berlin Test');
-    await joinGame(b, 'wrong');
+    // Second device: "Play" is the running game – hider or seeker. A seeker
+    // is asked for the password, and a wrong one is refused
+    const b = await open(browser, { mode: 'home', phone: true });
+    await expect(homeChoice(b, 'Play')).toContainText('The game Berlin Test is running.');
+    await toRole(b);
+    await expect(home(b)).toContainText('The game Berlin Test is running.');
+    await homeChoice(b, 'Seeker').click();
+    await expect(dialog(b)).toContainText('Enter the password of the game Berlin Test');
+    await dialog(b).locator('input[name="password"]').fill('wrong');
+    await dialog(b).getByRole('button', { name: 'Join as seeker', exact: true }).click();
     await expect(dialog(b).locator('.dlg-error')).toHaveText('Wrong password.');
-    await joinGame(b, 'hunter2');
+    await dialog(b).locator('input[name="password"]').fill('hunter2');
+    await dialog(b).getByRole('button', { name: 'Join as seeker', exact: true }).click();
     await ready(b);
+    expect(await b.evaluate(() => modeNow())).toBe('seeker');
     await expect(chip(b)).toHaveText('🚉 9 / 9');
 
     // A asks "are you within 3 miles of Mitte?" → B has it on the map, waiting
@@ -132,7 +155,7 @@ test('simultaneous edits on two devices are merged, nothing is lost', async ({ b
     await createMap('Netz', NETWORK_MAP);
     const a = await open(browser, { phone: true });
     await startGame(a, 'Merge', 'pw');
-    const b = await open(browser, { wait: 'gate', phone: true });
+    const b = await open(browser, { wait: 'role', phone: true });
     await joinGame(b, 'pw');
     await ready(b);
     await expect.poll(() => b.evaluate(() => stationList.length)).toBe(9);
@@ -199,15 +222,21 @@ test('only one game at a time', async ({ browser }) => {
     await createMap('Berlin');
     const a = await open(browser);
     const b = await open(browser);
+    // Both are about to start one; A is first
+    await homeChoice(b, 'Play').click();
+    await expect(dialog(b)).toContainText('Start a game');
     await startGame(a, 'First', 'pw');
 
-    // B still shows the start button (it has not polled yet) – the server refuses
-    await b.getByRole('button', { name: /Start a game/ }).click();
+    // The server refuses the second – and B is shown the game that is running
     await dialog(b).locator('input[name="name"]').fill('Second');
     await dialog(b).locator('input[name="password"]').fill('pw2');
     await dialog(b).getByRole('button', { name: 'Start game' }).click();
-    await expect(dialog(b).locator('.dlg-error')).toContainText('already running');
+    await expect(status(b)).toHaveText('A game was started on another device just now.');
+    await expect(b.locator('.dlg')).toHaveCount(0);
+    await expect(home(b).locator('h1')).toHaveText('Hider or seeker?');
+    await expect(home(b)).toContainText('The game First is running.');
     expect((await stack.api('status')).data.game.name).toBe('First');
+    expect(await b.evaluate(() => apiToken())).toBeNull();
 });
 
 test('a line that cannot be loaded stays part of the game for everyone and can be retried', async ({
@@ -243,17 +272,19 @@ test('the map of a running game can be changed; questions stay', async ({ browse
     const a = await open(browser);
 
     // The suggested game name follows the chosen map until it is edited
-    await a.getByRole('button', { name: /Start a game/ }).click();
+    await homeChoice(a, 'Play').click();
     const name = dialog(a).locator('input[name="name"]');
     await expect(name).toHaveValue(/^Eins \d{4}-\d\d-\d\d$/);
     await dialog(a).locator('select[name="map"]').selectOption({ label: 'Zwei' });
     await expect(name).toHaveValue(/^Zwei \d{4}-\d\d-\d\d$/);
     await dialog(a).locator('select[name="map"]').selectOption({ label: 'Eins' });
     await expect(name).toHaveValue(/^Eins \d{4}-\d\d-\d\d$/);
-    await dialog(a).getByRole('button', { name: 'Cancel' }).click();
+    // (not started after all: back on the start screen)
+    await dialog(a).getByRole('button', { name: 'Back' }).click();
+    await expect(homeChoice(a, 'Make')).toBeVisible();
 
     await startGame(a, 'Wechsel', 'pw', { map: 'Eins' });
-    const b = await open(browser, { wait: 'gate' });
+    const b = await open(browser, { wait: 'role' });
     await joinGame(b, 'pw');
     await ready(b);
     await expect(chip(b)).toHaveText('🚉 9 / 9');
@@ -289,11 +320,9 @@ test('anyone can reset the game by typing its name; the saved maps stay', async 
     await startGame(a, 'Berlin Finale', 'secret');
     await expect(chip(a)).toHaveText('🚉 29 / 29');
 
-    // A stranger without the password
-    const c = await open(browser, { wait: 'gate' });
-    await dialog(c)
-        .getByRole('button', { name: /Reset game/ })
-        .click();
+    // A stranger without the password: on the screen of the running game
+    const c = await open(browser, { wait: 'role' });
+    await home(c).getByRole('button', { name: 'End this game …' }).click();
     const reset = dialog(c);
     await expect(reset).toContainText('Reset the game?');
     await expect(reset).toContainText('Berlin Finale');
@@ -308,19 +337,22 @@ test('anyone can reset the game by typing its name; the saved maps stay', async 
     await confirmBtn.click();
 
     await ready(c);
-    await expect(c.locator('#gamePanel')).toContainText('No game is running');
+    // … which is the start screen again: there is nothing to join any more
+    await expect(status(c)).toHaveText('Game reset');
+    await expect(homeChoice(c, 'Play')).toContainText('No game is running.');
     expect((await stack.api('status')).data.game).toBeNull();
-    // The map of the game is gone with it
     expect(await state(c)).toMatchObject({ city: '', route: [] });
-    await expectStopDots(c, 0);
 
-    // The player is told and is back in the lobby
+    // The player is told and is back on the start screen, the map of the game
+    // gone with it
     await expect(dialog(a)).toContainText('The game was reset');
     await dialog(a).getByRole('button', { name: 'OK' }).click();
-    await expect(a.locator('#gamePanel')).toContainText('No game is running');
-    await expect(a.locator('#gamePanel')).toBeVisible();
+    expect(await mode(a)).toBe('home');
+    await expect(homeChoice(a, 'Play')).toContainText('No game is running.');
+    await expect(a.locator('#tabbar')).toBeHidden();
     await expect(hud(a)).toBeHidden();
     expect(await state(a)).toMatchObject({ city: '', route: [] });
+    await expectStopDots(a, 0);
     expect(await a.evaluate(() => apiToken())).toBeNull();
 
     // The old game is archived on disk, not destroyed
@@ -370,13 +402,21 @@ test('hiders see the map of the running game without the password, but nothing t
     const version = (await stack.api('status')).data.game.version;
     expect(version).toBeGreaterThan(1);
 
-    // A hider opens the page: asked once whether they are seeking – they are not
-    const c = await open(browser, { wait: 'gate', phone: true });
-    await expect(dialog(c)).toContainText('Hiding? You need no password');
-    await dialog(c).getByRole('button', { name: 'Just view the map' }).click();
-    await ready(c);
+    // A hider opens the page: "Play" asks hider or seeker – a hider needs no
+    // password
+    const c = await open(browser, { wait: 'role', phone: true });
+    await expect(homeChoice(c, 'Hider')).toContainText('No password.');
+    await expect(homeChoice(c, 'Seeker')).toContainText('Needs the game password.');
+    await asHider(c);
+    expect(await c.evaluate(() => modeNow())).toBe('hider');
+    // … and lands on their page, with the way back in the corner of the map
+    await expect(c.locator('#tabbar [data-tab="hider"]')).toHaveClass(/active/);
+    await expect(c.locator('#chipMode .chip-label')).toHaveText('Hider');
+    await tab(c, 'game');
+    await expect(c.locator('.page.active .mode-now')).toHaveText('📍 Hider · Private');
     await expect(c.locator('#gamePanel')).toContainText('Game Private is running');
-    await expect(c.locator('#gamePanel')).toContainText('without the questions');
+    await expect(c.locator('#gamePanel')).toContainText('nothing the seekers ask or find out');
+    await expect(c.locator('#gamePanel button')).toHaveCount(0);
     // … and what kind of game it is
     await expect(c.locator('#mapFacts')).toContainText('Large game');
     await expect(c.locator('#mapFacts')).toContainText('Hiding zone: ½ mi (805 m)');
@@ -491,25 +531,34 @@ test('hiders see the map of the running game without the password, but nothing t
     await expect.poll(async () => (await state(c)).route).toEqual(['U8']);
     expect(await state(c)).toMatchObject({ route: ['U8'], gz: [], size: 'M', q: [] });
 
-    // With the password the same device joins – and sees the questions
-    await tab(c, 'game');
-    await c.getByRole('button', { name: 'Join as seeker …' }).click();
-    await joinGame(c, 'pw');
-    await ready(c);
+    // The next round they seek: back to "hider or seeker" by the button in
+    // the corner, and in with the password – to the questions
+    await goBack(c);
+    await expect(home(c).locator('h1')).toHaveText('Hider or seeker?');
+    expect(await state(c)).toMatchObject({ city: '', route: [] });
+    await asSeeker(c, 'pw');
     await expect(c.locator('#tabbar [data-tab="questions"]')).toBeVisible();
+    await expect(c.locator('#tabbar [data-tab="hider"]')).toBeHidden();
+    await expect(c.locator('#chipMode .chip-label')).toHaveText('Seeker');
     await expect(chip(c)).toBeVisible();
     const joined = await state(c);
     expect(records(joined, 'q')).toMatchObject([{ k: 'radar:1', at: [52.51234, 13.41234] }]);
     expect(joined.ban).toEqual(['photos:tree']);
 
-    // Leave: back to the lobby and its map, without a password prompt
+    // … and the round after, they hide again: the same way back, and as a
+    // hider the device has nothing of the seekers on it
     await tab(c, 'game');
-    await c.getByRole('button', { name: 'Leave' }).click();
-    await expect(c.locator('#gamePanel')).toContainText('Game Private is running');
-    await expect(status(c)).toHaveText('Left the game “Private” on this device');
-    await expect(c.locator('.dlg')).toHaveCount(0);
+    await expect(c.locator('.page.active .mode-now')).toHaveText('🔎 Seeker · Private');
+    await c.locator('.page.active .mode-bar button').click();
+    await expect(home(c).locator('h1')).toHaveText('Hider or seeker?');
+    await asHider(c);
     expect(await state(c)).toMatchObject({ route: ['U8'], q: [], ban: [] });
-    expect(await c.evaluate(() => apiToken())).toBeNull();
+    await expect(c.locator('#tabbar [data-tab="questions"]')).toBeHidden();
+    // (seeking again needs no password a second time on this device)
+    await goBack(c);
+    await expect(homeChoice(c, 'Seeker')).toContainText('This device has the password already.');
+    await asSeeker(c);
+    expect(records(await state(c), 'q')).toHaveLength(1);
 
     // The game goes on for the others
     expect((await stack.api('status')).data.game.name).toBe('Private');
@@ -532,7 +581,7 @@ test('a station shows its lines, whether it is in the play area and coordinates 
     await createMap('Kiez', { route: ['U8', 'S1'], gz: ['c:52.50000,13.40000,2,Kiez'] });
     const page = await open(browser);
     await startGame(page, 'Stationen', 'pw');
-    const b = await open(browser, { wait: 'gate' });
+    const b = await open(browser, { wait: 'role' });
     await joinGame(b, 'pw');
     await ready(b);
     await expect(chip(page)).toHaveText('🚉 2 / 2');

@@ -21,6 +21,7 @@ const {
     STATIONS,
     createMap,
     startGame,
+    asHider,
     startNetworkGame,
     synced,
     hud,
@@ -72,9 +73,8 @@ const row = (h, title, name) =>
 
 // A phone without the password, at a place: the hider's
 async function openHider(browser, at, stations = 9) {
-    const h = await open(browser, { wait: 'gate', phone: true, at });
-    await dialog(h).getByRole('button', { name: 'Just view the map' }).click();
-    await ready(h);
+    const h = await open(browser, { wait: 'role', phone: true, at });
+    await asHider(h);
     await expect.poll(() => h.evaluate(() => stationList.length)).toBe(stations);
     return h;
 }
@@ -562,10 +562,9 @@ test('where the hider is never leaves the phone', async ({ browser }) => {
     // at the other pages, the lobby asking the server what is new, a reload.
     // → everything it asked the network for meanwhile
     const visit = async ({ at, moveTo, pinAt, seekers, station, division }) => {
-        const h = await open(browser, { wait: 'gate', phone: true, at });
+        const h = await open(browser, { wait: 'role', phone: true, at });
         const sent = recordRequests(h);
-        await dialog(h).getByRole('button', { name: 'Just view the map' }).click();
-        await ready(h);
+        await asHider(h);
         await expect.poll(() => h.evaluate(() => stationList.length)).toBe(9);
 
         await tab(h, 'hider');

@@ -30,29 +30,61 @@ function useStack() {
 const theStack = () => stack;
 
 // ── Opening the app ───────────────────────────────────────────────────────────
-// mode:  start this device in 'maker' or 'play' instead of where a first visit
-//        lands (the map maker on an empty server, otherwise play).
-// wait:  'ready' (default) or 'gate' – the password dialog of a running game.
+// A first visit gets the start screen: "Make" or "Play".
+// mode:  'maker' – a device that was in the map maker before: it starts there.
+//        'home'  – stay on the start screen, whatever the server has.
+//        default – what a first visitor does on a server with neither a map
+//                  nor a game: "Make". With either, the start screen stays
+//                  (startGame, joinGame and asHider go on from it).
+// wait:  'ready' (default) or 'role' – tap "Play" and wait for the screen of a
+//        running game: hider or seeker.
 // phone: a phone (the default is a desktop window)
 // at:    [lat, lng] the device's GPS position; without it there is no GPS
-// init:  a function run in the page before the app starts
+// init:  a function run in the page before the app starts (on every load),
+//        or [function, its argument]
 async function open(browser, { wait = 'ready', mode = null, phone = false, at = null, init } = {}) {
     const device = await newDevice(browser, stack.url, { phone, at });
     devices.push(device);
-    if (mode) {
+    if (mode === 'maker') {
         // once per tab – a later reload must keep what the test switched to
         await device.context.addInitScript((m) => {
             if (sessionStorage.getItem('test.mode')) return;
             sessionStorage.setItem('test.mode', '1');
+            localStorage.setItem('hs.flow', '2');
             localStorage.setItem('hs.mode', m);
         }, mode);
     }
-    if (init) await device.context.addInitScript(init);
-    await device.page.goto(stack.url + '/');
-    await fast(device.page);
-    if (wait === 'ready') await ready(device.page);
-    else await expect(dialog(device.page)).toBeVisible();
-    return device.page;
+    if (init) await device.context.addInitScript(...[init].flat());
+    const { page } = device;
+    await page.goto(stack.url + '/');
+    await fast(page);
+    await ready(page);
+    if (wait === 'role') await toRole(page);
+    else if (mode === null && (await page.evaluate(() => !serverGame && !mapList.length))) {
+        await homeChoice(page, 'Make').click();
+        await page.waitForFunction(() => appMode === 'maker');
+        await ready(page);
+    }
+    return page;
+}
+
+// The start screens (js/modes.js) and the buttons on them, by their title
+const home = (page) => page.locator('#home');
+const homeChoice = (page, title) =>
+    home(page)
+        .locator('.home-choice')
+        .filter({ has: page.locator('b', { hasText: new RegExp(`^${title}$`) }) });
+
+// From the start screen to "hider or seeker" of the running game
+async function toRole(page) {
+    if ((await page.evaluate(() => homeScreen)) !== 'role') await homeChoice(page, 'Play').click();
+    await expect(home(page).locator('h1')).toHaveText('Hider or seeker?');
+}
+
+// The way back from a mode: the chip in the corner of the map
+async function goBack(page) {
+    await page.locator('#chipMode').click();
+    await page.waitForFunction(() => appMode === 'home' && !_modeBusy && !applyingState);
 }
 
 // The pauses between retries and progress polls, shortened for the tests
@@ -78,10 +110,16 @@ async function tab(page, name) {
     else await page.click(`#tabbar [data-tab="${name}"]`);
 }
 
+// From the map maker to the start screen and on, or from there into the map maker
 async function switchMode(page, mode) {
-    await tab(page, (await page.evaluate(() => appMode)) === 'maker' ? 'setup' : 'game');
-    await page.click(`.page.active .mode-switch [data-mode="${mode}"]`);
-    await page.waitForFunction((m) => appMode === m && !_modeBusy && !applyingState, mode);
+    if ((await page.evaluate(() => appMode)) !== 'home') await goBack(page);
+    if (mode === 'maker') {
+        if ((await page.evaluate(() => homeScreen)) === 'role') {
+            await home(page).getByRole('button', { name: 'Back' }).click();
+        }
+        await homeChoice(page, 'Make').click();
+        await page.waitForFunction(() => appMode === 'maker' && !_modeBusy && !applyingState);
+    }
 }
 
 const mode = (page) => page.evaluate(() => appMode);
@@ -147,22 +185,41 @@ const STATIONS = {
 const ALL_STATIONS = Object.keys(STATIONS).sort();
 
 // ── Play ──────────────────────────────────────────────────────────────────────
-async function startGame(page, name, password, { map = null } = {}) {
-    await tab(page, 'game');
-    await page.getByRole('button', { name: /Start a game/ }).click();
+// From the start screen: "Play" with no game running is "start a game"; the
+// game started, it is "hider or seeker" – and the one who started it has its
+// password. as: 'seeker' (default) | 'hider' | null (stay on that screen)
+async function startGame(page, name, password, { map = null, as = 'seeker' } = {}) {
+    await homeChoice(page, 'Play').click();
     if (map) await dialog(page).locator('select[name="map"]').selectOption({ label: map });
     await dialog(page).locator('input[name="name"]').fill(name);
     await dialog(page).locator('input[name="password"]').fill(password);
     await dialog(page).getByRole('button', { name: 'Start game' }).click();
+    await expect(home(page).locator('h1')).toHaveText('Hider or seeker?');
+    if (as === 'seeker') await asSeeker(page);
+    if (as === 'hider') await asHider(page);
+}
+
+// "Seeker" on the screen of a running game – with the password, where the
+// device does not have it yet
+async function asSeeker(page, password = null) {
+    await toRole(page);
+    await homeChoice(page, 'Seeker').click();
+    if (password !== null) {
+        await dialog(page).locator('input[name="password"]').fill(password);
+        await dialog(page).getByRole('button', { name: 'Join as seeker', exact: true }).click();
+    }
     await page.waitForFunction(() => inGame());
     await ready(page);
     await expect.poll(() => page.evaluate(() => gameSync)).toBe('ok');
 }
+const joinGame = asSeeker;
 
-// In the dialog a device without the game's password gets on its first visit
-async function joinGame(page, password) {
-    await dialog(page).locator('input[name="password"]').fill(password);
-    await dialog(page).getByRole('button', { name: 'Join as seeker', exact: true }).click();
+// "Hider": the map of the game, without the game
+async function asHider(page) {
+    await toRole(page);
+    await homeChoice(page, 'Hider').click();
+    await page.waitForFunction(() => appMode === 'play' && !inGame());
+    await ready(page);
 }
 
 // A game on the test network, with all its stations on the map
@@ -392,6 +449,12 @@ module.exports = {
     reload,
     tab,
     switchMode,
+    home,
+    homeChoice,
+    toRole,
+    goBack,
+    asSeeker,
+    asHider,
     mode,
     dialog,
     state,

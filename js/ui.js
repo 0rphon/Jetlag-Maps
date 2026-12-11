@@ -227,8 +227,10 @@ function tabAvailable(name) {
 
 // The page to show when nothing else was asked for
 function defaultTab() {
+    if (appMode === 'home') return 'map'; // (the start screen is over everything)
     if (appMode === 'maker') return 'setup';
-    return inGame() ? 'questions' : 'game';
+    if (inGame()) return 'questions';
+    return viewingGameMap() ? 'hider' : 'game';
 }
 
 function showTab(name) {
@@ -266,10 +268,10 @@ function syncTabs() {
     if (!tabAvailable(sheetTab) || (isWide() && sheetTab === 'map')) showTab(defaultTab());
 }
 
-// Where a mode starts: the map maker with its settings, a game on the map
-// itself, the lobby with the game panel
+// Where a mode starts: the map maker with its settings, a seeker on the map
+// itself, a hider on their page
 function showLanding() {
-    showTab(appMode === 'maker' ? 'setup' : inGame() ? 'map' : 'game');
+    showTab(appMode === 'maker' ? 'setup' : inGame() ? 'map' : 'hider');
 }
 
 // Something on the map has to be tapped: get the sheet out of the way

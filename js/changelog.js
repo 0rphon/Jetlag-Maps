@@ -1,6 +1,10 @@
 const CHANGELOG = [
     {
         date: '2026-12-11',
+        text: 'A new way through the app. It opens on a start screen with two buttons: Make is the map maker, Play is the game. Play starts a game when none is running; when one is, it asks "Hider or seeker?". Map maker, seeker and hider are three separate things now, and each has the same way back: the ‹ in the top left corner of the map (also on the Game page, or Setup in the map maker). Your phone remembers where it was, so opening the app again takes you straight back into your game – and a seeker who looks at the hider\'s page is not asked for the password again',
+    },
+    {
+        date: '2026-12-11',
         text: 'Hider page: the stations whose hiding zone you stand in are listed and their zones are on the map right away – where zones overlap you choose which station is yours – and it says so when you are out of reach of every station. The expansion pack\'s curses that change the hiding zone are in: Prosperous Home (1½ times as far) and Tiny Home (half as far), for the hider on their page and for the seekers on the Game page. "None on this map" now says that the question can still be asked',
     },
     {

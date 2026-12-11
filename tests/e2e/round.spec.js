@@ -21,6 +21,11 @@ const {
     STATIONS,
     startGame,
     joinGame,
+    home,
+    homeChoice,
+    goBack,
+    asSeeker,
+    asHider,
     startNetworkGame,
     synced,
     serverState,
@@ -48,7 +53,7 @@ test('the pin that says where the seekers are does not outlive its round or its 
     const a = await startNetworkGame(browser);
     await createMap('Anderswo', { ...NETWORK_MAP, route: ['T1'] }); // for the next game
     await synced(a);
-    const b = await open(browser, { wait: 'gate', phone: true });
+    const b = await open(browser, { wait: 'role', phone: true });
     await joinGame(b, 'pw');
     await ready(b);
     const where = (page) => page.evaluate(() => qPosition()?.src ?? null);
@@ -89,7 +94,7 @@ test('the pin that says where the seekers are does not outlive its round or its 
     await a.getByRole('button', { name: 'End game …' }).click();
     await dialog(a).locator('input[name="confirm"]').fill('Runde');
     await dialog(a).getByRole('button', { name: 'I understand, reset this game' }).click();
-    await expect(a.locator('#gamePanel')).toContainText('No game is running');
+    await expect(homeChoice(a, 'Play')).toContainText('No game is running.');
     expect(await pinned(a)).toEqual([false, false]);
     await expect(dialog(b)).toContainText('The game was reset');
     await dialog(b).getByRole('button', { name: 'OK' }).click();
@@ -101,25 +106,24 @@ test('the pin that says where the seekers are does not outlive its round or its 
     await a.evaluate(() => qAskOpen());
     await expect(a.locator('#qWhere')).not.toContainText('From the pin');
 
-    // A pin a phone set while it was only looking at the map of the game (the
-    // hider's page has one) is not the seekers' pin once it joins
-    await b.evaluate(() => void gameWatchStatus()); // (it looks every 20 seconds)
-    await expect(dialog(b)).toContainText('Zweite'); // the new game asks for its password
-    await dialog(b).getByRole('button', { name: 'Just view the map' }).click();
+    // A pin a phone set as a hider (the hider's page has one) is not the
+    // seekers' pin once it seeks
+    await b.evaluate(() => gameWatchStatus()); // (the start screen looks every 20 seconds)
+    await expect(homeChoice(b, 'Play')).toContainText('The game Zweite is running.');
+    await asHider(b);
     await pin(b, STATIONS.Zoo, 'Zoo');
     expect(await pinned(b)).toEqual([true, false]);
-    await tab(b, 'game');
-    await b.getByRole('button', { name: 'Join as seeker …' }).click();
-    await joinGame(b, 'pw2');
-    await b.waitForFunction(() => inGame());
-    await ready(b);
+    await goBack(b);
+    expect(await pinned(b)).toEqual([false, false]);
+    await asSeeker(b, 'pw2');
     expect(await pinned(b)).toEqual([false, false]);
 
-    // Leaving the game takes the pin along, too
+    // Going back from the game takes the pin along, too
     await pin(b, STATIONS.Zoo, 'Zoo');
-    await tab(b, 'game');
-    await b.getByRole('button', { name: 'Leave' }).click();
-    await expect(b.locator('#gamePanel')).toContainText('is running');
+    await goBack(b);
+    await expect(home(b)).toContainText('The game Zweite is running.');
+    expect(await pinned(b)).toEqual([false, false]);
+    await asSeeker(b);
     expect(await pinned(b)).toEqual([false, false]);
 });
 
@@ -146,7 +150,7 @@ test('the clock of a round: hiding period, seeking, late answers, a pause, found
 
     // A second seeker has the same clock
     await synced(page);
-    const other = await open(browser, { wait: 'gate', phone: true });
+    const other = await open(browser, { wait: 'role', phone: true });
     await joinGame(other, 'pw');
     await ready(other);
     await expect(clock(other)).toHaveText(/^🙈 59:[45]\d$/);
@@ -458,7 +462,7 @@ test('a curse that changes the hiding zone: the circle around a station goes by 
     browser,
 }) => {
     const a = await startNetworkGame(browser);
-    const b = await open(browser, { wait: 'gate', phone: true });
+    const b = await open(browser, { wait: 'role', phone: true });
     await joinGame(b, 'pw');
     await ready(b);
     const RADIUS = 0.25 * 1609.344;
