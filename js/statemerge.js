@@ -10,6 +10,7 @@
 //     route: ['U2', 'M10', …]       transit line refs              (busroutes.js)
 //     adm:   ['1=4', '4=9']         OSM admin_level of the game's
 //                                   1st … 4th division             (questions.js)
+//     off:   ['37.79306,-122.47534']  stations taken off the map   (stations.js)
 //     ── the game: what the seekers found out ──
 //     q:     [record, …]            the questions of this round    (questions.js)
 //     out:   ['52.50000,13.40000']  stations ruled out by hand     (stations.js)
@@ -24,7 +25,7 @@
 // sets (below), and of two versions of a record the newer one is kept.
 // The heavy data behind all of it (line geometry, boundaries, places) is
 // looked up in OSM again, which is cheap because the server caches it.
-const SETUP_LISTS = ['gz', 'route', 'adm'];
+const SETUP_LISTS = ['gz', 'route', 'adm', 'off'];
 // What belongs to one round – a new round starts without it
 const ROUND_LISTS = ['q', 'out', 'ban', 'rd'];
 // What a game keeps from round to round

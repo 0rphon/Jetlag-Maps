@@ -14,9 +14,10 @@ let BUS_ROUTE_COLORS = COLOR_THEMES[colorMode].busRoute;
 // chains:  the line as [[lat, lng], …] paths (mapgeom.js)
 // geom:    { inside, outside } – the chains cut where the line leaves the
 //          play area (busRouteBuildGeom), as world paths ready to be painted
-// stops:   [{ name, lat, lng, x, y, inside, station }] – station: the station
-//          of the map this stop belongs to (stations.js), null outside the
-//          play area
+// stops:   [{ name, lat, lng, x, y, inside, station, removed }] – station:
+//          the station of the map this stop belongs to (stations.js), null
+//          outside the play area and where the station was taken off the map
+//          (removed: that station then)
 let busRouteItems = {};
 let busRouteRefs = new Set();
 let busRouteCounter = 0;
@@ -107,18 +108,36 @@ function busRouteGeometry(data) {
 // A line that runs on out of the play area is drawn in its colour as far as
 // its last station inside, and grey from there: the stretch between that
 // station and the border is of no more use to the players than what lies
-// beyond it. (A line whose stops are not known is cut at the border.)
+// beyond it. (A line whose stops are not known is cut at the border.) The
+// same goes for stations taken off the map in the map maker – which those
+// are is known once the stations of all lines are merged (stations.js), and
+// a line whose removed stations changed is cut again then.
+const busRouteRemovedKey = (item) =>
+    item.stops
+        .filter((stop) => stop.inside && stop.removed)
+        .map((stop) => `${stop.lat},${stop.lng}`)
+        .join(';');
+
 function busRouteBuildGeom(item) {
     for (const stop of item.stops) stop.inside = gameZoneContains(stop.lat, stop.lng);
     item.stopsInside = item.stops.filter((stop) => stop.inside);
     item.stopsOutside = item.stops.filter((stop) => !stop.inside);
+    item.cutRemoved = busRouteRemovedKey(item);
+    const point = (stop) => [stop.lat, stop.lng];
+    const removed = item.stopsInside.filter((stop) => stop.removed).map(point);
 
     let within = item.chains; // the chains cut at the border
     let inside = item.chains; // … and what of them is drawn in the line's colour
     let outside = [];
-    if (gameZoneActive() && item.stops.length) {
-        const stops = item.stopsInside.map((stop) => [stop.lat, stop.lng]);
-        ({ inside, outside, within } = splitLineByStops(item.chains, gameZoneContains, stops));
+    if ((gameZoneActive() || removed.length) && item.stops.length) {
+        const stops = item.stopsInside.filter((stop) => !stop.removed).map(point);
+        ({ inside, outside, within } = splitLineByStops(
+            item.chains,
+            gameZoneContains,
+            stops,
+            undefined,
+            removed,
+        ));
     } else if (gameZoneActive()) {
         within = [];
         for (const chain of item.chains) {
@@ -173,11 +192,13 @@ function busRoutePaintStops(ctx, view) {
     const style = routeStopStyle(view.zoom);
     const drawn = busRoutesDrawn();
     for (const item of drawn) {
-        canvasPaintDots(ctx, view, item.stopsOutside, {
-            ...style,
-            color: ROUTE_OUTSIDE_COLOR,
-            fill: ROUTE_OUTSIDE_FILL,
-        });
+        for (const stops of [item.stopsOutside, item.stopsRemoved]) {
+            canvasPaintDots(ctx, view, stops, {
+                ...style,
+                color: ROUTE_OUTSIDE_COLOR,
+                fill: ROUTE_OUTSIDE_FILL,
+            });
+        }
     }
     // Stations the answers have ruled out: small and pale, below the others
     const small = { radius: Math.max(2, style.radius - 2), weight: 1 };
@@ -198,10 +219,12 @@ function busRoutePaintStops(ctx, view) {
 }
 
 // Sort a line's stations inside the play area into those that can still be
-// the hider's and those that are ruled out (stations.js decides which)
+// the hider's, those that are ruled out (stations.js decides which) and those
+// that were taken off the map
 function busRouteSortStops(item) {
-    item.stopsPossible = item.stopsInside.filter((stop) => !stop.station?.out);
-    item.stopsRuledOut = item.stopsInside.filter((stop) => stop.station?.out);
+    item.stopsRemoved = item.stopsInside.filter((stop) => stop.removed);
+    item.stopsPossible = item.stopsInside.filter((stop) => !stop.removed && !stop.station?.out);
+    item.stopsRuledOut = item.stopsInside.filter((stop) => !stop.removed && stop.station?.out);
 }
 
 function busRoutesRedraw() {

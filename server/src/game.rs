@@ -50,15 +50,16 @@ const AUTH_QUEUE_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// The members of a game state that describe its map: the city, the size of
 /// the game, the play area, the transit lines, which administrative levels
-/// the game's divisions stand for – and the places the players corrected (one
+/// the game's divisions stand for, the stations taken off the map in the map
+/// maker – and the places the players corrected (one
 /// that does not count, one that was missing): the hider answers by the same
 /// map as the seekers. Everything else is what was asked and answered during
 /// the game, and never leaves the state.
-const MAP_KEYS: [&str; 8] = ["v", "city", "size", "gz", "route", "adm", "px", "pa"];
+const MAP_KEYS: [&str; 9] = ["v", "city", "size", "gz", "route", "adm", "off", "px", "pa"];
 /// The members that tell one map from another, as they are …
 const MAP_IDENTITY_KEYS: [&str; 5] = ["city", "size", "gz", "route", "adm"];
 /// … and those that are sets: the devices of a game do not agree on the order.
-const MAP_SET_KEYS: [&str; 2] = ["px", "pa"];
+const MAP_SET_KEYS: [&str; 3] = ["off", "px", "pa"];
 
 /// The map part of a game state.
 fn map_of(state: &Value) -> Value {
@@ -611,7 +612,7 @@ mod tests {
     fn the_map_is_the_setup_part_of_a_state() {
         let state = json!({
             "v": 1, "city": "Berlin", "size": "M", "adm": ["1=4", "2=9"],
-            "gz": ["o:R62422"], "route": ["U2", "S1"],
+            "gz": ["o:R62422"], "route": ["U2", "S1"], "off": ["52.51,13.41", "52.52,13.42"],
             "q": ["{\"id\":\"a\"}"], "out": ["52.5,13.4"], "ban": ["radar:3"],
             "rd": ["{\"id\":\"round\"}"], "px": ["museum:n1", "zoo:w2"],
             "pa": ["{\"id\":\"p1\",\"kind\":\"museum\"}"], "res": ["{\"id\":\"r1\"}"],
@@ -622,7 +623,7 @@ mod tests {
             map,
             json!({
                 "v": 1, "city": "Berlin", "size": "M", "adm": ["1=4", "2=9"],
-                "gz": ["o:R62422"], "route": ["U2", "S1"],
+                "gz": ["o:R62422"], "route": ["U2", "S1"], "off": ["52.51,13.41", "52.52,13.42"],
                 "px": ["museum:n1", "zoo:w2"], "pa": ["{\"id\":\"p1\",\"kind\":\"museum\"}"],
             })
         );
@@ -641,6 +642,10 @@ mod tests {
             &map,
             &with("px", json!(["zoo:w2", "museum:n1", "zoo:w2"]))
         ));
+        assert!(same_map(
+            &map,
+            &with("off", json!(["52.52,13.42", "52.51,13.41"]))
+        ));
         // … another city, size, play area, set (or order) of lines or meaning
         // of the divisions is another map, and so is one with other places.
         for other in [
@@ -652,6 +657,8 @@ mod tests {
             with("px", json!(["museum:n1"])),
             with("px", json!(["museum:n1", "zoo:w2", "park:r3"])),
             with("pa", json!([])),
+            with("off", json!(["52.51,13.41"])),
+            with("off", json!([])),
             json!({ "city": "Berlin", "size": "M", "gz": ["o:R62422"], "adm": ["1=4", "2=9"] }),
         ] {
             assert!(!same_map(&map, &other), "{other}");
@@ -663,6 +670,7 @@ mod tests {
 
     fn with_lists(map: &Value) -> Value {
         let mut state = map.clone();
+        state["off"] = json!([]);
         state["px"] = json!([]);
         state["pa"] = json!([]);
         state

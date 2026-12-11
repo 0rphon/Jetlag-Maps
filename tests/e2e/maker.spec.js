@@ -102,12 +102,13 @@ test('"Make" on the start screen opens the map maker; a line gets one dot per st
     await expectPixel(page, 'baseCanvas', alex, [color, 0.85]);
 
     // A click on the station: its popup names the station and the line, and
-    // how big its hiding zone is – nothing of a game
+    // how big its hiding zone is – nothing of a game, only the button that
+    // takes the station off the map
     await clickMap(page, alex);
     await expect(popup(page).locator('.popup-name')).toContainText('Alexanderplatz');
     await expect(popup(page).locator('.popup-line')).toHaveText(['U2']);
     await expect(popup(page).locator('.popup-note')).toContainText('hiding zone (402 m)');
-    await expect(popup(page).locator('button[data-act]')).toHaveCount(0);
+    await expect(popup(page).locator('button[data-act]')).toHaveText(['Remove from this map']);
 
     // The Stations page lists what a hider can choose from
     await tab(page, 'stations');
@@ -499,6 +500,7 @@ test('saving a map stores it on the server and fetches its game data; the game t
         gz: [],
         route: ['T1'],
         adm: [],
+        off: [],
         q: [],
         out: [],
         ban: [],
@@ -903,6 +905,129 @@ test('a line that leaves the play area is grey from its last station inside, and
     await expect(page.locator('#chipStations')).toHaveText('🚉 2 / 2');
 });
 
+test('a station can be removed from the map: it is no station of the game, and track with no station left on it is grey', async ({
+    browser,
+}) => {
+    // T5 is two routes with one ref: a cable car (Tal – Hang – Gipfel) and,
+    // 13 km away, a shuttle bus. The shuttle does not belong in the game.
+    const id = await createMap('Seilbahn', { route: ['T5'], gz: ['o:R62422'] });
+    const page = await open(browser, { mode: 'maker' });
+    await pickMap(page, 'Seilbahn');
+    const names = () => page.evaluate(() => stationList.map((s) => s.name).sort());
+    await expect
+        .poll(names)
+        .toEqual(['Gipfel', 'Hang', 'Shuttle Halle', 'Shuttle Park', 'Shuttle Tor', 'Tal']);
+    const { color } = await line(page, 'T5');
+
+    const GREY = '#8b949e';
+    const GREY_FILL = '#d0d7de';
+    const SHUTTLE = { Park: [52.47, 13.5], Halle: [52.47, 13.51], Tor: [52.47, 13.52] };
+    const ON_SHUTTLE = [
+        [52.47, 13.505],
+        [52.47, 13.515],
+    ];
+    const ON_CABLE_CAR = [52.46, 13.305];
+    const both = () =>
+        page.evaluate(
+            () =>
+                void map.fitBounds(
+                    [
+                        [52.455, 13.29],
+                        [52.475, 13.53],
+                    ],
+                    { animate: false },
+                ),
+        );
+    // A tap on a station and the button in its popup
+    const tapStation = async (place, button) => {
+        await page.evaluate(() => map.closePopup());
+        await expect(popup(page)).toHaveCount(0);
+        await clickMap(page, place);
+        await popup(page).getByRole('button', { name: button }).click();
+    };
+
+    // ── The station in the middle of the shuttle: the track runs on through it ──
+    await showOnMap(page, SHUTTLE.Halle, 14);
+    await clickMap(page, SHUTTLE.Halle);
+    await expect(popup(page).locator('.popup-name')).toContainText('Shuttle Halle');
+    await popup(page).getByRole('button', { name: 'Remove from this map' }).click();
+    await expect(popup(page)).toContainText('✗ Removed from this map');
+    await expect(popup(page)).toContainText('Not a station of the game');
+    await expect(popup(page).getByRole('button', { name: 'Put back on the map' })).toBeVisible();
+    await expect.poll(names).toEqual(['Gipfel', 'Hang', 'Shuttle Park', 'Shuttle Tor', 'Tal']);
+    await page.evaluate(() => map.closePopup());
+    await expectDot(page, SHUTTLE.Halle, { fill: GREY_FILL, ring: GREY });
+    await expectDot(page, SHUTTLE.Park, { fill: '#ffffff', ring: color });
+    await expectPixel(page, 'baseCanvas', ON_SHUTTLE[0], [color, 0.85]);
+    await expectPixel(page, 'baseCanvas', ON_SHUTTLE[1], [color, 0.85]);
+
+    // ── … and the other two: the shuttle is grey, the cable car is not ──
+    await tapStation(SHUTTLE.Park, 'Remove from this map');
+    await tapStation(SHUTTLE.Tor, 'Remove from this map');
+    await expect.poll(names).toEqual(['Gipfel', 'Hang', 'Tal']);
+    await page.evaluate(() => map.closePopup());
+    await both();
+    for (const place of ON_SHUTTLE) await expectPixel(page, 'baseCanvas', place, [GREY, 0.75]);
+    await expectPixel(page, 'baseCanvas', ON_CABLE_CAR, [color, 0.85]);
+    for (const place of Object.values(SHUTTLE)) {
+        await expectDot(page, place, { fill: GREY_FILL, ring: GREY });
+    }
+    // (for the questions the track still runs where it runs)
+    expect(await page.evaluate(() => Object.values(busRouteItems)[0].insideChains.length)).toBe(2);
+    // The game size the map suggests goes by the stations that are left
+    expect(await page.evaluate(() => stationList.length)).toBe(3);
+
+    // ── The Stations page lists them below the others, to be put back ──
+    await tab(page, 'stations');
+    await expect(page.locator('#stSummary')).toContainText('3 stations on this map');
+    await expect(page.locator('#stSummary')).toContainText('Tap a station on the map to remove it');
+    await expect(page.locator('.st-removed-title')).toHaveText('Removed from this map (3)');
+    const removed = page.locator('#stList .st-row.out');
+    await expect(removed.locator('.item-text > :first-child')).toHaveText([
+        'Shuttle Halle',
+        'Shuttle Park',
+        'Shuttle Tor',
+    ]);
+    await removed
+        .filter({ hasText: 'Shuttle Tor' })
+        .getByRole('button', { name: 'Put back on the map' })
+        .click();
+    await expect(page.locator('.st-removed-title')).toHaveText('Removed from this map (2)');
+    await expect.poll(names).toEqual(['Gipfel', 'Hang', 'Shuttle Tor', 'Tal']);
+    // (the search finds the removed ones too; a tap shows one on the map)
+    await page.fill('#stSearch', 'park');
+    await expect(page.locator('#stList .item')).toHaveCount(1);
+    await removed.getByRole('button', { name: /Shuttle Park/ }).click();
+    await expect(popup(page)).toContainText('✗ Removed from this map');
+    await page.evaluate(() => map.closePopup());
+    await page.fill('#stSearch', '');
+    // One station left on the shuttle: no stretch between two, still all grey
+    await both();
+    await expectDot(page, SHUTTLE.Tor, { fill: '#ffffff', ring: color });
+    for (const place of ON_SHUTTLE) await expectPixel(page, 'baseCanvas', place, [GREY, 0.75]);
+
+    // ── Saved with the map, kept by the draft ──
+    await saveMap(page, 'Seilbahn');
+    const off = (await savedMap(id)).state.off;
+    expect(off).toHaveLength(2);
+    await reload(page);
+    await expect.poll(names).toEqual(['Gipfel', 'Hang', 'Shuttle Tor', 'Tal']);
+
+    // ── In a game they are not there ──
+    await switchMode(page, 'play');
+    await startGame(page, 'Bergfahrt', 'pw', { map: 'Seilbahn' });
+    await expect(page.locator('#chipStations')).toHaveText('🚉 4 / 4');
+    await expect.poll(names).toEqual(['Gipfel', 'Hang', 'Shuttle Tor', 'Tal']);
+    await showOnMap(page, SHUTTLE.Halle, 14);
+    await clickMap(page, SHUTTLE.Halle);
+    await expect(popup(page)).toContainText('✗ Removed from this map');
+    await expect(popup(page)).toContainText('Not a station of this game');
+    await expect(popup(page).getByRole('button')).toHaveCount(1); // the copy button alone
+    // … for the hiders neither: the map of the game says which they are
+    const published = (await stack.api('game/map')).data.map;
+    expect([...published.off].sort()).toEqual([...off].sort());
+});
+
 test('lines, stations and the play area stay in place while the map is zoomed, dragged and resized', async ({
     browser,
 }) => {
@@ -1095,6 +1220,7 @@ test('every part of a saved map is restored in the map maker and in a game', asy
         ],
         route: ['U2', 'U8'],
         adm: ['1=9', '2=10'],
+        off: ['52.52190,13.41330'],
     };
     const none = { q: [], out: [], ban: [], rd: [], px: [], pa: [], res: [] };
     await createMap('Voll', setup);

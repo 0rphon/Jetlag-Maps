@@ -600,6 +600,131 @@ test('a branch that leaves the area between two stops is grey up to where it bra
     assert.ok(!covers(served.inside, [52.508, 13.3975]));
 });
 
+// ── Stations taken off the map ────────────────────────────────────────────────
+// A line inside the town from 13.392 to 13.408 with five stops
+const ALONG = [13.393, 13.396, 13.4, 13.404, 13.407].map((lng) => [52.5, lng]);
+const LOCAL = [
+    [52.5, 13.392],
+    [52.5, 13.408],
+];
+const at = (lng) => [52.5, lng];
+const without = (list, gone) => list.filter((stop) => !gone.includes(stop));
+
+test('a station taken off the map counts like the border: grey from the last station that is left', () => {
+    // Nothing taken off: the line is as it was
+    assert.deepEqual(splitLineByStops([LOCAL], inTown, ALONG), {
+        inside: [LOCAL],
+        outside: [],
+        within: [LOCAL],
+    });
+    assert.deepEqual(splitLineByStops([LOCAL], inTown, ALONG, 50, []).outside, []);
+
+    // The last two taken off: in colour up to the third, grey from there on –
+    // also the bit of track beyond the end of the line
+    const end = ALONG.slice(3);
+    const cut = splitLineByStops([LOCAL], inTown, without(ALONG, end), 50, end);
+    for (const lng of [13.3925, 13.394, 13.398]) {
+        assert.ok(covers(cut.inside, at(lng)), `in colour at ${lng}`);
+        assert.ok(!covers(cut.outside, at(lng)), `in colour at ${lng}`);
+    }
+    for (const lng of [13.402, 13.405, 13.4075]) {
+        assert.ok(covers(cut.outside, at(lng)), `grey at ${lng}`);
+        assert.ok(!covers(cut.inside, at(lng)), `grey at ${lng}`);
+    }
+    assert.deepEqual(spans(cut.outside), [[at(13.4), at(13.408)]]);
+    // (for the questions the track is still there: it runs where it runs)
+    assert.deepEqual(cut.within, [LOCAL]);
+
+    // One taken off between two others: the trains still run through it
+    const middle = [ALONG[2]];
+    const through = splitLineByStops([LOCAL], inTown, without(ALONG, middle), 50, middle);
+    assert.deepEqual(through.outside, []);
+    assert.ok(covers(through.inside, at(13.4)));
+
+    // All of them taken off: grey as a whole
+    const none = splitLineByStops([LOCAL], inTown, [], 50, ALONG);
+    assert.deepEqual(none.inside, []);
+    assert.deepEqual(spans(none.outside), [[at(13.392), at(13.408)]]);
+});
+
+test('a route that shares the ref of a line goes grey with its stations, the line keeps its colour', () => {
+    // Two routes with the same ref (a cable car and a shuttle bus in one city):
+    // two pieces of track that never meet. The shuttle's stops are taken off.
+    const line = [at(13.392), at(13.4)];
+    const shuttle = [
+        [52.506, 13.392],
+        [52.506, 13.4],
+    ];
+    const lineStops = [at(13.393), at(13.399)];
+    const shuttleStops = [
+        [52.506, 13.393],
+        [52.506, 13.396],
+        [52.506, 13.399],
+    ];
+    const { inside, outside } = splitLineByStops(
+        [line, shuttle],
+        inTown,
+        lineStops,
+        50,
+        shuttleStops,
+    );
+    assert.ok(covers(inside, at(13.396)));
+    assert.ok(!covers(outside, at(13.396)));
+    for (const lng of [13.3921, 13.396, 13.3999]) {
+        assert.ok(covers(outside, [52.506, lng]), `shuttle at ${lng}`);
+        assert.ok(!covers(inside, [52.506, lng]), `shuttle at ${lng}`);
+    }
+});
+
+test('a branch whose stations were taken off is grey up to where it branches off; a siding is not', () => {
+    const main = [[52.5, 13.392], STOP_1, [52.5, 13.3975], STOP_2, [52.5, 13.405]];
+    // … from between the stops north, ending inside the town
+    const branch = [
+        [52.5, 13.3975],
+        [52.503, 13.3975],
+        [52.505, 13.3975],
+    ];
+    const onBranch = [52.503, 13.3975];
+    const off = splitLineByStops([main, branch], inTown, [STOP_1, STOP_2], 50, [onBranch]);
+    for (const lat of [52.501, 52.504, 52.5049]) {
+        assert.ok(covers(off.outside, [lat, 13.3975]), `branch at ${lat}`);
+        assert.ok(!covers(off.inside, [lat, 13.3975]), `branch at ${lat}`);
+    }
+    for (const lng of [13.393, 13.396, 13.399, 13.404]) {
+        assert.ok(covers(off.inside, [52.5, lng]), `main line at ${lng}`);
+        assert.ok(!covers(off.outside, [52.5, lng]), `main line at ${lng}`);
+    }
+    // With its station still there, and with no station at all (a siding),
+    // the branch keeps its colour
+    for (const stops of [
+        [STOP_1, STOP_2, onBranch],
+        [STOP_1, STOP_2],
+    ]) {
+        const kept = splitLineByStops([main, branch], inTown, stops, 50, []);
+        assert.deepEqual(kept.outside, []);
+        assert.ok(covers(kept.inside, [52.504, 13.3975]));
+    }
+    // … also next to a branch that was taken off (the siding leaves the line
+    // between the junction and the second stop)
+    const joined = [
+        [52.5, 13.392],
+        STOP_1,
+        [52.5, 13.3975],
+        [52.5, 13.3985],
+        STOP_2,
+        [52.5, 13.405],
+    ];
+    const siding = [
+        [52.5, 13.3985],
+        [52.4985, 13.3985],
+    ];
+    const both = splitLineByStops([joined, branch, siding], inTown, [STOP_1, STOP_2], 50, [
+        onBranch,
+    ]);
+    assert.ok(covers(both.outside, [52.504, 13.3975]));
+    assert.ok(covers(both.inside, [52.499, 13.3985]));
+});
+
 // ── zoneAreaKm2 ───────────────────────────────────────────────────────────────
 test('the size of an area: any shape, counted once where areas overlap', () => {
     const km2 = (feature) => turf.area(feature) / 1e6;

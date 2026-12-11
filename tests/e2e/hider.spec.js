@@ -661,6 +661,7 @@ test("the hider answers by the same places as the seekers: what they strike off 
         'adm',
         'city',
         'gz',
+        'off',
         'pa',
         'px',
         'route',

@@ -192,6 +192,7 @@ test('setupOnly keeps the map and drops everything of a game', () => {
         gz: ['o:R62422'],
         route: ['U2'],
         adm: ['1=4'],
+        off: ['52.51,13.41'],
         q: [q('a', 1)],
         out: ['52.5,13.4'],
         ban: ['radar:3'],
@@ -206,6 +207,8 @@ test('setupOnly keeps the map and drops everything of a game', () => {
     assert.deepEqual(setup.gz, ['o:R62422']);
     assert.deepEqual(setup.route, ['U2']);
     assert.deepEqual(setup.adm, ['1=4']);
+    // (the stations taken off the map are part of it)
+    assert.deepEqual(setup.off, ['52.51,13.41']);
     for (const key of ['q', 'out', 'ban', 'rd', 'px', 'pa', 'res'])
         assert.deepEqual(setup[key], []);
     // the original is untouched
@@ -220,6 +223,7 @@ test('publicOnly: what a hider may see of a game – its map and the corrected p
         gz: ['o:R62422'],
         route: ['U2'],
         adm: ['1=4'],
+        off: ['52.51,13.41'],
         q: [q('a', 1)],
         out: ['52.5,13.4'],
         ban: ['radar:3'],
@@ -234,6 +238,7 @@ test('publicOnly: what a hider may see of a game – its map and the corrected p
     assert.deepEqual(shown.gz, ['o:R62422']);
     assert.deepEqual(shown.route, ['U2']);
     assert.deepEqual(shown.adm, ['1=4']);
+    assert.deepEqual(shown.off, ['52.51,13.41']);
     assert.deepEqual(shown.px, ['museum:n1']);
     assert.deepEqual(shown.pa, [added]);
     for (const key of ['q', 'out', 'ban', 'rd', 'res']) assert.deepEqual(shown[key], []);
@@ -250,12 +255,19 @@ test('withSetupOf: another map under the questions of a running game', () => {
         px: ['museum:n1'],
         out: ['1,2'],
     });
-    const map = S({ city: 'Bremen', size: 'S', route: ['1', '4'], gz: ['c:53,8,5,x'] });
+    const map = S({
+        city: 'Bremen',
+        size: 'S',
+        route: ['1', '4'],
+        gz: ['c:53,8,5,x'],
+        off: ['53.1,8.8'],
+    });
     const next = withSetupOf(game, map);
     assert.equal(next.city, 'Bremen');
     assert.equal(next.size, 'S');
     assert.deepEqual(next.route, ['1', '4']);
     assert.deepEqual(next.gz, ['c:53,8,5,x']);
+    assert.deepEqual(next.off, ['53.1,8.8']);
     assert.deepEqual(ids(next), ['a']);
     assert.deepEqual(next.px, ['museum:n1']);
     assert.deepEqual(next.out, ['1,2']);
@@ -265,6 +277,7 @@ test('withNewRound: the questions go, the map and what the game keeps stay', () 
     const game = S({
         city: 'Berlin',
         route: ['U2'],
+        off: ['3,4'],
         q: [q('a', 1)],
         out: ['1,2'],
         ban: ['radar:3'],
@@ -275,6 +288,7 @@ test('withNewRound: the questions go, the map and what the game keeps stay', () 
     const next = withNewRound(game);
     for (const key of ['q', 'out', 'ban', 'rd']) assert.deepEqual(next[key], []);
     assert.deepEqual(next.route, ['U2']);
+    assert.deepEqual(next.off, ['3,4']);
     assert.deepEqual(next.px, ['museum:n1']);
     assert.equal(next.res.length, 1);
 });

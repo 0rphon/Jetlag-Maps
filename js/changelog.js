@@ -1,6 +1,10 @@
 const CHANGELOG = [
     {
         date: '2026-12-11',
+        text: 'Map maker: a station can be removed from the map – tap it, "Remove from this map". It is no station of the game then: no hiding zone, the seekers do not count it, and the track beyond the last station that is left turns grey. Useful where two routes share a name and only one of them belongs in the game. The Stations page lists the removed ones, each with "Put back on the map". Save the map, and a running game picks it up with "Change map"',
+    },
+    {
+        date: '2026-12-11',
         text: 'Base game only: the two curses of the expansion pack that changed the size of the hiding zone are gone again',
     },
     {

@@ -1578,6 +1578,14 @@ body:not(.mode-maker) #busRouteList [data-act='remove'] {
     text-decoration: line-through;
 }
 
+/* The stations taken off the map, below the list in the map maker */
+.st-removed-title {
+    margin: 18px 0 2px;
+    color: var(--muted);
+    font-size: 14px;
+    font-weight: 650;
+}
+
 /* ── Places ──────────────────────────────────────────────────────────────── */
 .place-kind > .item {
     gap: 6px;

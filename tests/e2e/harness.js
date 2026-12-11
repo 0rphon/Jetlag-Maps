@@ -63,20 +63,39 @@ const NETWORK = {
         { lat: 52.42, lon: 13.256, name: 'Burg' },
         { lat: 52.42, lon: 13.27, name: 'Ende' },
     ],
+    // Two routes that carry the same ref, 13 km apart – as a cable car and a
+    // shuttle bus do in a real city: one route relation, and one track, each.
+    T5: [
+        [
+            { lat: 52.46, lon: 13.3, name: 'Tal' },
+            { lat: 52.46, lon: 13.31, name: 'Hang' },
+            { lat: 52.46, lon: 13.32, name: 'Gipfel' },
+        ],
+        [
+            { lat: 52.47, lon: 13.5, name: 'Shuttle Park' },
+            { lat: 52.47, lon: 13.51, name: 'Shuttle Halle' },
+            { lat: 52.47, lon: 13.52, name: 'Shuttle Tor' },
+        ],
+    ],
 };
 
 function syntheticRoute(ref) {
     const base = [...ref].reduce((sum, ch) => sum + ch.charCodeAt(0), 0) * 100;
-    const stops = (NETWORK[ref] ?? DEFAULT_STOPS).map((s, i) => ({
-        ...s,
-        id: 900000 + base + i,
-        name: s.name?.replace('{ref}', ref),
-    }));
-    return {
-        elements: [
+    const plan = NETWORK[ref] ?? DEFAULT_STOPS;
+    // one route relation per stretch – a ref that two routes share has two
+    const stretches = Array.isArray(plan[0]) ? plan : [plan];
+    let n = 0;
+    const elements = [];
+    stretches.forEach((stretch, k) => {
+        const stops = stretch.map((s) => ({
+            ...s,
+            id: 900000 + base + n++,
+            name: s.name?.replace('{ref}', ref),
+        }));
+        elements.push(
             {
                 type: 'relation',
-                id: 800000 + base,
+                id: 800000 + base + k,
                 tags: { type: 'route', route: 'subway', ref, name: `${ref}: Nord => Süd` },
                 members: [
                     ...stops.map((s) => ({
@@ -88,7 +107,7 @@ function syntheticRoute(ref) {
                     })),
                     {
                         type: 'way',
-                        ref: 700000 + base,
+                        ref: 700000 + base + k,
                         role: '',
                         geometry: stops.map((s) => ({ lat: s.lat, lon: s.lon })),
                     },
@@ -101,8 +120,9 @@ function syntheticRoute(ref) {
                 lon: s.lon,
                 tags: s.name ? { name: s.name } : {},
             })),
-        ],
-    };
+        );
+    });
+    return { elements };
 }
 
 // What Overpass answers to "all rail lines of this city" (js/routecatalog.js):

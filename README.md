@@ -47,6 +47,7 @@ The app opens on two buttons. **Make** is the map maker. **Play** starts a game 
 **Map maker**
 
 - City, game size, play area (boundaries by name, circles, or drawn by hand), transit lines from a list of the city's rail lines, administrative divisions.
+- Single stations can be removed from the map (e.g. a shuttle that shares its name with a line); the track past the last remaining station turns grey.
 - Saving a map makes the server fetch everything a game on it can ask about, so nothing has to be downloaded in the middle of a round.
 
 ## Hosting it

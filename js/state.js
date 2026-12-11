@@ -29,6 +29,7 @@ function serialiseState() {
         city: cityQuery,
         gz: gzSerialise(),
         route: busRouteSerialise(),
+        off: [...stationsOff],
         ...qSerialise(), // size, divisions, and everything of the game (qgame.js)
     });
 }
@@ -48,8 +49,10 @@ async function applyStateLocked(target, { fit = true } = {}) {
         listDiff(cur.gz, target.gz).remove.forEach(gzRemoveBySpec);
         listDiff(cur.route, target.route).remove.forEach(busRouteRemoveBySpec);
 
-        // 2) The game – plain data, taken over as it is
+        // 2) The game and the stations taken off the map – plain data, taken
+        //    over as it is
         qApplyState(target);
+        stationsApplyOff(target.off);
 
         // 3) City – everything below is looked up inside its bounding box
         if (!target.city) {

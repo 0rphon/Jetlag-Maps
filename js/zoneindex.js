@@ -251,12 +251,19 @@ function zonePathBetween(points, from, to) {
 // loop, a siding. A line that crosses the area without a stop is outside as
 // a whole. Where the line itself ends inside the area nothing is cut off.
 //
-// chains: the tracks of the line, [[[lat, lng], …], …] – where two of them
-//         meet they share a point (mapgeom.js: routeChains)
-// stops:  [[lat, lng], …] – the stops of the line inside the area
+// A station taken off the map (stations.js) counts like the border: the line
+// keeps its colour between the stations that are left, and is grey from the
+// last of them on – a stretch with no station left on it is grey as a whole.
+// Through a station that was taken off between two others the line goes on
+// in its colour.
+//
+// chains:  the tracks of the line, [[[lat, lng], …], …] – where two of them
+//          meet they share a point (mapgeom.js: routeChains)
+// stops:   [[lat, lng], …] – the stops of the line inside the area
+// removed: [[lat, lng], …] – its stops that were taken off the map
 // → { inside, outside, within } – paths; within: the chains cut at the border
 //   alone, whatever their colour
-function splitLineByStops(chains, contains, stops, reachM = ZONE_STOP_REACH_M) {
+function splitLineByStops(chains, contains, stops, reachM = ZONE_STOP_REACH_M, removed = []) {
     const result = { inside: [], outside: [], within: [] };
     const lines = chains.map((chain) => zonePieces(chain, contains));
     const insidePieces = [];
@@ -271,7 +278,7 @@ function splitLineByStops(chains, contains, stops, reachM = ZONE_STOP_REACH_M) {
             result.within.push(piece.points);
         });
     }
-    if (leaves) zoneGreyEdges(insidePieces, stops, reachM);
+    if (leaves || removed.length) zoneGreyEdges(insidePieces, stops, reachM, removed);
 
     // Along each chain, what follows in the same colour is one path
     for (const pieces of lines) {
@@ -304,9 +311,10 @@ function splitLineByStops(chains, contains, stops, reachM = ZONE_STOP_REACH_M) {
 }
 
 // The pieces of a line inside the area as a network: they are cut into edges
-// at the stops, at the border and wherever one track meets another, and every
-// edge that only leads out of the area is marked (piece.edges[…].grey).
-function zoneGreyEdges(pieces, stops, reachM) {
+// at the stops, at the border, at the stations taken off the map and wherever
+// one track meets another, and every edge that only leads out of the area (or
+// to stations that were taken off) is marked (piece.edges[…].grey).
+function zoneGreyEdges(pieces, stops, reachM, removed = []) {
     const key = (point) => point[0] + ',' + point[1];
     // Where tracks end: there another track may be joined to this one
     const endKeys = new Set();
@@ -321,12 +329,13 @@ function zoneGreyEdges(pieces, stops, reachM) {
         }
     }
 
-    // Nodes: 's3' the stop 3, 'b7' a crossing of the border, else a point
+    // Nodes: 's3' the stop 3, 'b7' a crossing of the border, 'x2' the removed
+    // stop 2, else a point
     const nodes = new Map();
     const nodeOf = (id) => {
         let node = nodes.get(id);
         if (!node) {
-            node = { stop: id[0] === 's', border: id[0] === 'b', edges: [] };
+            node = { stop: id[0] === 's', border: id[0] === 'b', off: id[0] === 'x', edges: [] };
             nodes.set(id, node);
         }
         return node;
@@ -354,11 +363,16 @@ function zoneGreyEdges(pieces, stops, reachM) {
             }
         }
         const dLng = dLat / Math.max(0.05, Math.cos(((south + north) / 2) * (Math.PI / 180)));
-        stops.forEach((stop, k) => {
-            if (stop[0] < south - dLat || stop[0] > north + dLat) return;
-            if (stop[1] < west - dLng || stop[1] > east + dLng) return;
-            for (const pos of zoneStopPasses(points, stop, reachM)) cuts.push({ pos, id: 's' + k });
-        });
+        const cutAt = (list, prefix) =>
+            list.forEach((stop, k) => {
+                if (stop[0] < south - dLat || stop[0] > north + dLat) return;
+                if (stop[1] < west - dLng || stop[1] > east + dLng) return;
+                for (const pos of zoneStopPasses(points, stop, reachM)) {
+                    cuts.push({ pos, id: prefix + k });
+                }
+            });
+        cutAt(stops, 's');
+        cutAt(removed, 'x');
         cuts.sort((a, b) => a.pos - b.pos);
         cuts.unshift({ pos: 0, id: piece.fromBorder ? 'b' + borders++ : key(points[0]) });
         cuts.push({ pos: end, id: piece.toBorder ? 'b' + borders++ : key(points[end]) });
@@ -380,10 +394,11 @@ function zoneGreyEdges(pieces, stops, reachM) {
         }
     }
 
-    // What hangs together without passing a stop is one group
+    // What hangs together without passing a stop is one group (a station that
+    // was taken off is no stop: the group goes on through it)
     for (const first of edges) {
         if (first.group) continue;
-        const group = { edges: [], stops: new Set(), border: false };
+        const group = { edges: [], stops: new Set(), border: false, off: false };
         const todo = [first];
         first.group = group;
         while (todo.length) {
@@ -395,6 +410,7 @@ function zoneGreyEdges(pieces, stops, reachM) {
                     continue;
                 }
                 if (node.border) group.border = true;
+                if (node.off) group.off = true;
                 for (const next of node.edges) {
                     if (next.group) continue;
                     next.group = group;
@@ -403,25 +419,37 @@ function zoneGreyEdges(pieces, stops, reachM) {
             }
         }
 
-        if (!group.border) continue; // between stops, or ending inside the area
+        // between stops, or ending inside the area
+        if (!group.border && !group.off) continue;
         if (group.stops.size < 2) {
-            // from the last stop (or from none at all) out of the area
+            // from the last stop (or from none at all) out of the area, or on
+            // to stations that were all taken off
             for (const edge of group.edges) edge.grey = true;
             continue;
         }
-        // Between stops, with a branch that leaves the area: the branch goes
-        // grey from the border back to where it leaves the rest
+        // Between stops, with a branch that leaves the area or leads only to
+        // stations that were taken off: the branch goes grey from its end back
+        // to where it leaves the rest. (A siding that ends inside the area
+        // with nothing taken off on the way keeps its colour.)
         const open = (node) => node.edges.filter((edge) => edge.group === group && !edge.grey);
-        const ends = [];
+        const ends = new Set();
         for (const edge of group.edges) {
-            for (const node of [edge.a, edge.b]) if (node.border) ends.push(node);
+            for (const node of [edge.a, edge.b]) if (!node.stop) ends.add(node);
         }
-        while (ends.length) {
-            const node = ends.pop();
-            const left = open(node);
-            if (node.stop || left.length !== 1) continue;
-            left[0].grey = true;
-            ends.push(left[0].a === node ? left[0].b : left[0].a);
+        for (const end of ends) {
+            if (open(end).length !== 1) continue;
+            let leadsOut = end.border || end.off;
+            const walked = [];
+            let node = end;
+            for (;;) {
+                const left = open(node);
+                if (node.stop || left.length !== 1) break;
+                left[0].grey = true;
+                walked.push(left[0]);
+                node = left[0].a === node ? left[0].b : left[0].a;
+                if (node.border || node.off) leadsOut = true;
+            }
+            if (!leadsOut) for (const edge of walked) edge.grey = false;
         }
     }
 }
