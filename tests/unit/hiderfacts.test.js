@@ -200,39 +200,6 @@ test('the hiding zone is the plain radius of the rules around the station', () =
     assert.equal(H.hfZone(station, at(805), large).inside, false);
 });
 
-test('a curse makes the zone of the hider another size', () => {
-    const station = makeWorld().stations[0];
-    const radius = Q.qZoneRadius('M');
-    const at = (metres) => geoDest(station.lat, station.lng, 200, metres);
-    const zone = (curses, metres) =>
-        H.hfZone(station, at(metres), radius * Q.qZoneFactor(curses)).inside;
-
-    assert.equal(Q.qZoneFactor([]), 1);
-    assert.equal(Q.qZoneFactor(undefined), 1);
-    assert.equal(Q.qZoneFactor(['tiny']), 0.5);
-    assert.equal(Q.qZoneFactor(['prosperous']), 1.5);
-    assert.equal(Q.qZoneFactor(['prosperous', 'tiny']), 0.75);
-    // (what is not a curse of the zone changes nothing; none counts twice)
-    assert.equal(Q.qZoneFactor(['radar:3', 'tiny', 'tiny']), 0.5);
-    assert.deepEqual(Q.qZoneCurses(['prosperous', 'x', 'tiny']), ['tiny', 'prosperous']);
-
-    // Tiny Home: half as far – 201 m of the 402
-    assert.equal(zone([], 300), true);
-    assert.equal(zone(['tiny'], 300), false);
-    assert.equal(zone(['tiny'], 200), true);
-    // Prosperous Home: half as far again – 603 m
-    assert.equal(zone([], 500), false);
-    assert.equal(zone(['prosperous'], 500), true);
-    assert.equal(zone(['prosperous'], 610), false);
-
-    // For the seekers a station stays possible by the biggest zone there was:
-    // a smaller one was the full one before
-    assert.equal(Q.qZoneReachFactor([]), 1);
-    assert.equal(Q.qZoneReachFactor(['tiny']), 1);
-    assert.equal(Q.qZoneReachFactor(['prosperous']), 1.5);
-    assert.equal(Q.qZoneReachFactor(['tiny', 'prosperous']), 1.5);
-});
-
 test('the stations whose hiding zone a spot is in, nearest first', () => {
     const radius = Q.qZoneRadius('M');
     const origin = [52.5, 13.4];

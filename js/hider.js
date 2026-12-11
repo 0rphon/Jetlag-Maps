@@ -20,9 +20,8 @@
 // Facts about one spot, and no more: nothing here says where an answer would
 // change, or where to stand.
 
-// The hider's station and the curses they played on its zone:
-// { game, st: [lat, lng], zc: ['tiny'] } – kept on this device, and only for
-// the game it was chosen in
+// The hider's station: { game, st: [lat, lng] } – kept on this device, and
+// only for the game it was chosen in
 const HIDER_KEY = 'hs.hider';
 const HIDER_STATION_COLOR = '#8250df';
 const HIDER_ZONE_FILL = 'rgba(130, 80, 223, 0.14)';
@@ -54,7 +53,6 @@ function hiderStation() {
     return hit && hit.d <= QG_OUT_REACH_M ? hit.point : null;
 }
 
-// Another station is another zone: the curses played on the last one go
 function hiderSetStation(station) {
     if (!viewingGameMap()) return;
     if (station) {
@@ -70,20 +68,6 @@ function hiderZoneChanged() {
     topCanvas.redraw();
     stationPopupRefresh();
     hiderRender();
-}
-
-// ── The size of the hider's zone ──────────────────────────────────────────────
-// The game's radius – unless the hider played a curse that changes their zone
-// (questions.js: Q_ZONE_CURSES). Which ones, the hider says here.
-const hiderZoneCurses = () => (hiderStation() ? qZoneCurses(hiderStored()?.zc) : []);
-const hiderZoneRadius = () => qZoneRadius(gameSize) * qZoneFactor(hiderZoneCurses());
-
-function hiderSetZoneCurse(key, on) {
-    const stored = hiderStored();
-    if (!stored || !hiderStation() || !Q_ZONE_CURSE_KEYS.includes(key)) return;
-    const zc = qZoneCurses([...hiderZoneCurses().filter((k) => k !== key), ...(on ? [key] : [])]);
-    localStorage.setItem(HIDER_KEY, JSON.stringify({ ...stored, zc }));
-    hiderZoneChanged();
 }
 
 // ── The zones the hider stands in ─────────────────────────────────────────────
@@ -191,13 +175,14 @@ function hiderPositionChanged() {
 function hiderPaint(ctx, view) {
     const station = hiderStation();
     const pos = qPosition();
-    const zone = ({ lat, lng }, radius) => {
+    const radius = qZoneRadius(gameSize);
+    const zone = ({ lat, lng }) => {
         qpPaintRing(ctx, view, lat, lng, radius, '#ffffff', HIDER_ZONE_FILL);
         qpPaintRing(ctx, view, lat, lng, radius, HIDER_STATION_COLOR);
     };
-    if (station) zone(station, hiderZoneRadius());
+    if (station) zone(station);
     else if (pos) {
-        for (const here of hiderZonesHere(qPoint(pos))) zone(here.station, qZoneRadius(gameSize));
+        for (const here of hiderZonesHere(qPoint(pos))) zone(here.station);
     }
     if (hiderSeekers.length === 2) {
         qpPaintLink(ctx, view, hiderSeekers[0], hiderSeekers[1], HIDER_SEEKERS_COLOR);
@@ -277,26 +262,11 @@ function hiderChooseHtml(at) {
         <p class="hint">${esc(t('status_hider_station_choose'))}</p>`;
 }
 
-// The curses that change the zone, as buttons that are on or off
-function hiderCursesHtml() {
-    const played = hiderZoneCurses();
-    const button = (key, text) => {
-        const on = played.includes(key);
-        return `<button type="button" class="ghost small${on ? ' active' : ''}" data-act="h-curse" data-kind="${key}" aria-pressed="${on}">${esc(text)}</button>`;
-    };
-    return `
-        <p class="hint">${esc(t('status_hider_curses'))}</p>
-        <div class="h-buttons">
-            ${button('tiny', t('btn_hider_tiny'))}
-            ${button('prosperous', t('btn_hider_prosperous'))}
-        </div>`;
-}
-
 function hiderZoneHtml(at) {
     const station = hiderStation();
     if (!station) return hiderChooseHtml(at);
 
-    const radius = hiderZoneRadius();
+    const radius = qZoneRadius(gameSize);
     let verdict = `<div class="h-zone">${esc(tf('status_hider_zone_size', fmtDist(radius)))}</div>`;
     if (at) {
         const zone = hfZone(station, at, radius);
@@ -323,8 +293,7 @@ function hiderZoneHtml(at) {
         <div class="h-row"><span>${esc(t('qn_line'))}</span><b>${station.lines.map(esc).join(' · ')}</b></div>
         <div class="h-row"><span>${esc(t('qn_namelen'))}</span><b>${esc(
             tf('status_hider_namelen', qeNameLength(stationName(station))),
-        )}</b></div>
-        ${hiderCursesHtml()}`;
+        )}</b></div>`;
 }
 
 function hiderSeekersHtml(at) {
@@ -501,8 +470,6 @@ document.addEventListener('click', (e) => {
             if (!station) return;
             return hiderSetStation(hiderStation() === station ? null : station);
         }
-        case 'h-curse':
-            return hiderSetZoneCurse(kind, !hiderZoneCurses().includes(kind));
         case 'h-seekers':
             return hiderPick('set');
         case 'h-seekers-add':

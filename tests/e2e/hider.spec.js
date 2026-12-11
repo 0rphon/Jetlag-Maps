@@ -305,14 +305,12 @@ const DENSE = {
 };
 // Between Hafen and Markt, a little nearer to Hafen
 const AMONG = [52.42, 13.2512];
-const RADIUS = 0.25 * 1609.344;
-const reach = (factor) => geo.geoFormatDist(RADIUS * factor);
 // A place this far (m) from a station, due north / east
 const north = ([lat, lng], metres) => geo.geoDest(lat, lng, 0, metres);
 const east = ([lat, lng], metres) => geo.geoDest(lat, lng, 90, metres);
 const west = ([lat, lng], metres) => geo.geoDest(lat, lng, 270, metres);
 
-test('where hiding zones overlap the hider chooses their station from the ones they stand in; a curse makes the zone another size', async ({
+test('where hiding zones overlap the hider chooses their station from the ones they stand in', async ({
     browser,
 }) => {
     await createMap('Dicht', { route: ['T1', 'T2', 'T3'], gz: ['o:R62422'] });
@@ -372,77 +370,29 @@ test('where hiding zones overlap the hider chooses their station from the ones t
     await expectPixel(h, 'topCanvas', westOfHafen, null);
     await expectPixel(h, 'topCanvas', eastOfBurg, null);
 
-    // ── Curses that change the zone ──
-    await tab(h, 'hider');
-    await expect(zone).toContainText('Curses I played that change my zone');
-    const tiny = zone.getByRole('button', { name: 'Tiny Home: half as far' });
-    const prosperous = zone.getByRole('button', { name: 'Prosperous Home: 1½ times as far' });
-    await expect(tiny).toHaveAttribute('aria-pressed', 'false');
-    // Tiny Home: half as far
-    await tiny.click();
-    await expect(tiny).toHaveAttribute('aria-pressed', 'true');
-    await expect(zone.locator('.h-zone')).toHaveText(
-        `✓ Inside the hiding zone: ${away} from the station, the zone reaches ${reach(0.5)}`,
-    );
-    await tab(h, 'map');
-    await expectPixel(h, 'topCanvas', northOfMarkt, null);
-    await expectPixel(h, 'topCanvas', north(DENSE.Markt, 150), ZONE);
-    // … and a hider who is further away than that is told
-    const walk = (to) =>
-        h.context().setGeolocation({ latitude: to[0], longitude: to[1], accuracy: 8 });
-    await walk(east(DENSE.Markt, 250));
-    await tab(h, 'hider');
-    await expect(zone.locator('.h-zone')).toHaveClass(/\bout\b/);
-    await expect(zone.locator('.h-zone')).toContainText(`the zone reaches ${reach(0.5)}`);
-    // Prosperous Home: half as far again
-    await tiny.click();
-    await prosperous.click();
-    await expect(zone.locator('.h-zone')).toHaveClass(/\bin\b/);
-    await expect(zone.locator('.h-zone')).toContainText(`the zone reaches ${reach(1.5)}`);
-    await walk(east(DENSE.Markt, 550));
-    await expect(zone.locator('.h-zone')).toHaveClass(/\bin\b/);
-    await walk(east(DENSE.Markt, 620));
-    await expect(zone.locator('.h-zone')).toHaveClass(/\bout\b/);
-    // (both: half of one and a half)
-    await tiny.click();
-    await expect(zone.locator('.h-zone')).toContainText(`the zone reaches ${reach(0.75)}`);
-    await shotOf(zone, '8a-curses');
-    await tiny.click();
-    // On the map the circle and the station's popup go by it
-    await tab(h, 'map');
-    await showOnMap(h, DENSE.Markt, 15);
-    await expectPixel(h, 'topCanvas', north(DENSE.Markt, 560), ZONE);
-    await expectPixel(h, 'topCanvas', north(DENSE.Markt, 640), null);
-    const markt = await screenPoint(h, DENSE.Markt);
-    await h.mouse.click(markt.x, markt.y);
-    await expect(popup(h).locator('.popup-name')).toContainText('Markt');
-    await expect(popup(h).locator('.popup-note')).toHaveText(
-        `The circle is its hiding zone (${reach(1.5)}).`,
-    );
-    await unpick(h);
-    await shot(h, '8-curse');
+    await shot(h, '8-chosen');
 
-    // ── Kept on the phone with the station – and gone with it ──
+    // ── Kept on the phone – and after a Move the hider chooses again ──
     expect(await h.evaluate(() => JSON.parse(localStorage.getItem('hs.hider')))).toMatchObject({
         st: DENSE.Markt,
-        zc: ['prosperous'],
     });
     await reload(h);
     await tab(h, 'hider');
-    await expect(prosperous).toHaveAttribute('aria-pressed', 'true');
-    await expect(zone.locator('.h-zone')).toContainText(reach(1.5));
-    // Another station (the Move card): another zone, of the plain size
-    await walk(AMONG);
     await card(h, 'Where I am').getByRole('button', { name: 'Use GPS' }).click();
+    await expect(zone.locator('.h-station')).toContainText('Markt');
     await zone.getByRole('button', { name: 'Not my station' }).click();
     await expect(offers).toHaveCount(3);
     await offers.filter({ hasText: 'Hafen' }).getByRole('button', { name: 'My station' }).click();
     await expect(zone.locator('.h-zone')).toHaveText(
         `✓ Inside the hiding zone: ${dist(AMONG, DENSE.Hafen)} from the station, the zone reaches 402 m`,
     );
-    await expect(prosperous).toHaveAttribute('aria-pressed', 'false');
+    // … and one who walks out of the zone is told
+    await h
+        .context()
+        .setGeolocation({ latitude: DENSE.Ende[0], longitude: DENSE.Ende[1], accuracy: 8 });
+    await expect(zone.locator('.h-zone')).toHaveClass(/\bout\b/);
     // Nothing of it reached the seekers' game
-    expect((await state(seekers)).ban).toEqual([]);
+    expect(await state(seekers)).toMatchObject({ ban: [], q: [] });
 });
 
 test('the distance to the seekers: from the question they sent, or from a tap on the map', async ({

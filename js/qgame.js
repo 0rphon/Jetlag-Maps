@@ -109,21 +109,6 @@ function qSetBan(key, on) {
 }
 const qBanned = (def) => qBan.has(def.key) || qBan.has('cat:' + def.cat);
 
-// ── Curses that change the hiding zone ────────────────────────────────────────
-// Kept with the round in the same list: 'zone:tiny', 'zone:prosperous'
-// (questions.js). The seekers put them in when the hider plays one.
-const qZoneCursesNow = () =>
-    qZoneCurses([...qBan].filter((e) => e.startsWith('zone:')).map((e) => e.slice(5)));
-
-// How far a hiding zone reaches right now: what is drawn around a station,
-// and where the end game begins
-const qZoneRadiusNow = () => qZoneRadius(gameSize) * qZoneFactor(qZoneCursesNow());
-
-function qSetZoneCurse(key, on) {
-    qSetBan('zone:' + key, on);
-    qWorldChanged();
-}
-
 // ── Stations ruled out by hand ────────────────────────────────────────────────
 // Saved by position, so that it survives when lines are added to the map
 const QG_OUT_REACH_M = 150;
@@ -231,9 +216,7 @@ function qWorld() {
         if (set) admin[n] = set;
     }
     _qWorld = {
-        // What rules stations out goes by the biggest the zone has been this
-        // round: an answer given before a curse made it smaller still counts
-        zoneRadius: qZoneRadius(gameSize) * qZoneReachFactor(qZoneCursesNow()),
+        zoneRadius: qZoneRadius(gameSize),
         stations: stationList,
         places,
         admin,

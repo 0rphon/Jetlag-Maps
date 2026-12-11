@@ -304,10 +304,6 @@ const LANG = {
     btn_curse_spotty_again: 'Spotty Memory: rolled again – change the category …',
     curses_spotty_choose: 'Roll your die. Which category did it pick?',
     btn_curse_chalice: 'Overflowing Chalice: the next 3 questions',
-    curses_zone_hint: 'Curses that change the hiding zone (expansion pack):',
-    btn_curse_tiny: 'Tiny Home: the hiding zone reaches half as far',
-    btn_curse_prosperous: 'Prosperous Home: the hiding zone reaches 1½ times as far',
-    curses_zone_now: 'A hiding zone reaches {0} now.',
     ban_cat: 'All of {0}',
     ban_spotty: '(Spotty Memory – roll again after every question)',
     ban_chalice: 'Overflowing Chalice: one more card for {0} more question(s)',
@@ -684,9 +680,6 @@ const LANG = {
     status_hider_zone_out:
         'Outside the hiding zone: {0} from the station, the zone reaches {1} – {2} too far',
     status_hider_namelen: '{0} characters',
-    status_hider_curses: 'Curses I played that change my zone (expansion pack):',
-    btn_hider_tiny: 'Tiny Home: half as far',
-    btn_hider_prosperous: 'Prosperous Home: 1½ times as far',
     status_hider_null:
         '“None on this map” can still be asked: you answer that there is nothing to compare, and still draw your cards.',
     status_hider_seekers_hint:

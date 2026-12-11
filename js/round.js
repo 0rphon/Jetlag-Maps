@@ -70,8 +70,6 @@ const ROUND_ICONS = { none: '⏱', hiding: '🙈', seeking: '⏱', paused: '⏸'
 //   'spotty'      … by Spotty Memory: the seekers roll for it again after
 //                 every question
 //   'chalice:2'   Overflowing Chalice: one more card for the next 2 questions
-// (and 'zone:tiny' / 'zone:prosperous', the curses that change the hiding
-// zone – qgame.js)
 function chaliceLeft() {
     for (const entry of qBan) {
         if (entry.startsWith('chalice:')) return Number(entry.slice(8)) || 0;
@@ -109,9 +107,6 @@ function cursesAfterAsk() {
     if (left > 0) chaliceSet(left - 1);
     return qBan.has('spotty') ? t('status_spotty_again') : '';
 }
-
-// The curses that change the hiding zone (questions.js), in words
-const zoneCurseText = (key) => (key === 'tiny' ? t('btn_curse_tiny') : t('btn_curse_prosperous'));
 
 function banLabel(entry) {
     if (entry.startsWith('cat:')) return tf('ban_cat', qCatName(entry.slice(4)));
@@ -203,8 +198,7 @@ function resultsHtml() {
 function cursesHtml() {
     const chalice = chaliceLeft();
     const spotty = qBan.has('spotty');
-    const bans = [...qBan].filter((entry) => entry !== 'spotty' && !/^(chalice|zone):/.test(entry));
-    const zone = qZoneCursesNow();
+    const bans = [...qBan].filter((entry) => entry !== 'spotty' && !entry.startsWith('chalice:'));
     const rows = bans.map(
         (entry) => `
         <div class="item">
@@ -242,24 +236,7 @@ function cursesHtml() {
                 : ''
         }
         <button type="button" class="ghost wide" data-act="rd-chalice">${esc(t('btn_curse_chalice'))}</button>
-        <div class="items">${rows.join('')}</div>
-        <p class="hint">${esc(t('curses_zone_hint'))}</p>
-        ${Q_ZONE_CURSE_KEYS.filter((key) => !zone.includes(key))
-            .map(
-                (key) =>
-                    `<button type="button" class="ghost wide" data-act="rd-zone" data-curse="${key}">${esc(zoneCurseText(key))}</button>`,
-            )
-            .join('')}
-        <div class="items">${zone
-            .map(
-                (key) => `
-            <div class="item">
-                <div class="item-text">🏠 ${esc(zoneCurseText(key))}</div>
-                <button type="button" class="danger" data-act="rd-zone-off" data-curse="${key}" title="✕">✕</button>
-            </div>`,
-            )
-            .join('')}</div>
-        ${zone.length ? `<p class="hint">${esc(tf('curses_zone_now', fmtDist(qZoneRadiusNow())))}</p>` : ''}`;
+        <div class="items">${rows.join('')}</div>`;
 }
 
 function roundRender() {
@@ -308,7 +285,6 @@ function roundClear() {
     qLogOpen = null;
     qPinClear();
     qChanged();
-    qWorldChanged(); // the hiding zones are their plain size again
     roundRender();
 }
 
@@ -393,12 +369,6 @@ document.addEventListener('click', async (e) => {
         case 'rd-chalice-off':
             chaliceSet(0);
             return qChanged();
-        case 'rd-zone':
-        case 'rd-zone-off': {
-            const key = button.dataset.curse;
-            if (!Q_ZONE_CURSE_KEYS.includes(key)) return;
-            return qSetZoneCurse(key, button.dataset.act === 'rd-zone');
-        }
         case 'rd-unban': {
             const entry = button.dataset.ban;
             qBan.delete(entry);
